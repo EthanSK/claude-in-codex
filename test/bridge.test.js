@@ -1051,13 +1051,14 @@ test('Claude calls Codex tools that Codex runs, and the same Claude process cont
     assert.ok(Number(listed.descriptionLimit) >= 5000, 'long Codex tool descriptions are not cut short');
     assert.ok(Number(listed.toolTimeout) >= 60 * 60 * 1000);
 
-    const output = { type: 'function_call_output', call_id: call.call_id, output: [{ type: 'input_text', text: '3 tasks' }, { type: 'input_image', image_url: 'data:image/png;base64,iVBOR' }] };
+    const toolText = '3 tasks\n' + 'large live tool result\n'.repeat(16000) + 'VERDICT: keep this ending';
+    const output = { type: 'function_call_output', call_id: call.call_id, output: [{ type: 'input_text', text: toolText }, { type: 'input_image', image_url: 'data:image/png;base64,iVBOR' }] };
     const agentReply = { type: 'agent_message', author: '/root/child', recipient: '/root', content: [{ type: 'input_text', text: 'Child result: apricot' }] };
     const arrival = { ...userMsg('also pin it'), content: [{ type: 'input_text', text: 'also pin it' }, { type: 'input_image', image_url: 'data:image/jpeg;base64,USERIMAGE' }] };
     const second = await request('/backend-api/codex/responses', { headers, body: responsesBody('claude-opus-5-5', [...input1, ...firstItems, arrival, output, agentReply], { tools: codexTools }) });
     const secondEvents = parseSse(second.data);
     const final = doneItems(second.data).find((item) => item.type === 'message');
-    assert.equal(final.content[0].text, 'Codex said: 3 tasks | [image image/png] | New messages arrived while the tool was running:\n\nalso pin it\n\nCodex agent message from /root/child to /root:\nChild result: apricot | [image image/jpeg]');
+    assert.equal(final.content[0].text, `Codex said: ${toolText} | [image image/png] | New messages arrived while the tool was running:\n\nalso pin it\n\nCodex agent message from /root/child to /root:\nChild result: apricot | [image image/jpeg]`);
     assert.equal(final.phase, 'final_answer');
     assert.equal(secondEvents.at(-1).response.end_turn, true);
     assert.equal(readClaudeLog().length, 1, 'no second Claude process');

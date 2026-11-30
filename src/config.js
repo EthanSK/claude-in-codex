@@ -105,6 +105,7 @@ export const DEFAULTS = {
   defaultPermissionMode: 'acceptEdits',
   // Context window advertised to Codex until Claude Code reports the real one.
   defaultContextWindow: 200000,
+  historyTokenBudget: 100000, // Estimated retained-history tokens, reduced to leave room for the rest of the model input and reply. — GPT-6.1 Sol
   // GPT model used for Codex housekeeping requests (titles, summaries) made while a
   // Claude model is selected. null = highest-priority GPT model in the catalog.
   fallbackModel: null,

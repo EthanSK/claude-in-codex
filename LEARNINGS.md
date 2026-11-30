@@ -24,6 +24,16 @@ Each entry looks like:
 (newest first)
 
 ---
+**Date:** 2026-11-30
+**Trigger:** Ethan asked for better context preservation and suggested around 100,000 tokens.
+**Symptom:** A fresh Claude session could lose earlier decisions because transferred history kept only the final 60,000 characters, and historical tool outputs kept only their first 2,000 characters. A verified cap does not establish the cause of any particular reasoning mistake or disconnect.
+**Fix:** `contextBudget.js` selects verbatim history under a 100,000-estimated-token target and a separate conservative byte ceiling derived from the observed/configured model window. Current instructions, schemas, request, images, native setup and reply space reduce that allowance. User messages take priority over bulk assistant/tool history; retained excerpts remain chronological, and oversized items retain their beginning and ending with explicit omissions. Calls/results retain IDs. Native resume and live tool-result continuation keep their existing paths; no generated summary, persistent memory framework, extra API call or retry was added. Content-free handoff counts are logged.
+**Guard:** Seven focused regressions cover long history, early approvals/rejections, evidence endings, model switches/native resume, Unicode and smaller/occupied windows. Four parser cases failed against the prior source. The full suite also checks a large live-process result without historical clipping. Real Claude Max tests on CLI 2.1.325 retained three early decision codes after 347,190 characters of synthetic history, resumed the same native session, and retained the codes/result after switching Fable 5.2 to Opus 5.5. Native input usage was 80,942 tokens on the fresh Fable request and 104,729 on the final Opus request; both model windows were observed as 1,000,000. These are total provider-input counts, not proof that 100,000 historical tokens were retained or a guarantee of arbitrary model obedience.
+**Native boundary:** Claude Code itself saved a 216,035-character MCP output to a local file. The initial test correctly could not read its ending while all native reads were forbidden. A subsequent permitted Read of the ending recovered the verdict, and the model switch recalled it. The actual native envelope is sanitized in `test/fixtures/claude-large-tool-result.json`. Preserve that reference rather than interpreting this native output-size rule as bridge loss or blindly rerunning the original action.
+**Installed verification:** Pending a safe service reload; do not interrupt active native turns. Source tests and isolated provider calls do not establish that the installed long-lived server loaded this batch.
+---
+
+---
 **Date:** 2026-11-24
 **Symptom:** A bridged Gemini turn finished successfully after a progress message and 18 Codex tool handoffs, but the Codex turn had no final answer.
 **Cause:** The adapter had seen text earlier in the provider turn. The runner had already closed that text as commentary when it handed a tool to Codex. The final response completed with reasoning only.

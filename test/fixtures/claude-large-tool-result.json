@@ -1,0 +1,15 @@
+{
+  "observedAt": "2026-11-30",
+  "provider": "Claude Code via Claude Max",
+  "cliVersion": "2.1.325 (Claude Code)",
+  "model": "claude-fable-5-2",
+  "operation": "native handling of oversized MCP output after bridge delivery",
+  "redactions": [
+    "local output path and tool-use ID"
+  ],
+  "response": {
+    "tool_use_id": "tool_fixture_1",
+    "type": "tool_result",
+    "content": "Error: result (216,035 characters across 12,003 lines) exceeds maximum allowed tokens. Output has been saved to /home/example/.claude/projects/example/session/tool-results/read_context_fixture.txt.\nFormat: Plain text\nUse offset and limit parameters to read specific portions of the file, search within it for specific content, and jq to make structured queries.\nREQUIREMENTS FOR SUMMARIZATION/ANALYSIS/REVIEW:\n- You MUST read the content from the file at /home/example/.claude/projects/example/session/tool-results/read_context_fixture.txt in sequential chunks until 100% of the content has been read.\n- If you receive truncation warnings when reading the file, reduce the chunk size until you have read 100% of the content without truncation.\n- Before producing ANY summary or analysis, you MUST explicitly describe what portion of the content you have read. ***If you did not read the entire content, you MUST explicitly state this.***\n- If after a few attempts you cannot read the file (file not found, lines too long for Read's offset/limit, no shell access), STOP retrying. Summarize what you were able to read, explicitly state which portion you could not read and why, and proceed.\n"
+  }
+}

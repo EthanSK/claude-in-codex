@@ -1,14 +1,12 @@
 // Turns a Codex Responses request into what Claude Code needs:
 // the new user prompt, context from other models, cwd, permissions, AGENTS.md, and
 // where the last bridged turn ended.
+import { retainHistory } from './contextBudget.js';
 
 export const MARKER_PREFIX = 'ccb:v1:';
 export const BRIDGE_ID_PREFIXES = ['msg_ccb_', 'rs_ccb_', 'ws_ccb_', 'cmp_ccb_', 'fc_ccb_', 'ctc_ccb_'];
 // Bridge items that carry real conversation content (unlike markers and web search cards).
 const BRIDGE_CONTENT_TYPES = new Set(['message', 'function_call', 'custom_tool_call']);
-
-const MAX_CONTEXT_CHARS = 60000;
-const MAX_TOOL_OUTPUT_CHARS = 2000;
 
 export function makeMarker(sid, turnId) {
   return `${MARKER_PREFIX}${sid}:${turnId}`;
@@ -95,16 +93,11 @@ export function parseEnvironment(text) {
   return cwd ? unescapeXml(cwd.trim()) : null;
 }
 
-function truncate(s, n) {
-  if (!s) return '';
-  return s.length > n ? `${s.slice(0, n)}\n… [truncated ${s.length - n} chars]` : s;
-}
-
 function summarizeToolCall(item) {
   const name = item.name || item.type;
   let args = item.arguments ?? item.input ?? item.action ?? '';
   if (typeof args !== 'string') args = JSON.stringify(args);
-  return `[${name} call] ${truncate(args, 600)}`;
+  return `[${name} call]${item.call_id ? ` id=${item.call_id}` : ''} ${args}`;
 }
 
 function outputText(item) {
@@ -155,7 +148,7 @@ function renderContextItem(item) {
       return summarizeToolCall(item);
     case 'function_call_output':
     case 'custom_tool_call_output':
-      return `[tool output] ${truncate(outputText(item), MAX_TOOL_OUTPUT_CHARS)}`;
+      return `[tool output]${item.call_id ? ` id=${item.call_id}` : ''} ${outputText(item)}`;
     case 'web_search_call':
       return `[web search] ${JSON.stringify(item.action || {})}`;
     case 'compaction':
@@ -178,7 +171,7 @@ function isPromptMessage(item) {
  * @param {(sid: string, turnId: string) => boolean} isLatestTurn
  * @param {(sid: string) => string[]} agentMessageIdsForSession IDs already sent to this native Claude session
  */
-export function parseCodexRequest(body, isLatestTurn = () => false, agentMessageIdsForSession = () => []) {
+export function parseCodexRequest(body, isLatestTurn = () => false, agentMessageIdsForSession = () => [], historyOptions = {}) {
   const rawInput = Array.isArray(body.input) ? body.input : [];
   const input = rawInput.map(normalizeAgentMessageForClaude);
   let cwd = null;
@@ -262,7 +255,7 @@ export function parseCodexRequest(body, isLatestTurn = () => false, agentMessage
   for (const it of newItems.slice(0, promptStart)) {
     if (isBridgeItem(it) && !BRIDGE_CONTENT_TYPES.has(it.type)) continue; // A fresh session still needs earlier Claude replies and Codex tool calls; only bridge control items are omitted.
     const line = renderContextItem(it);
-    if (line) contextLines.push(line);
+    if (line) contextLines.push({ text: line, user: it.role === 'user' });
     const historicalParts = it?.type === 'message' && it.role === 'user' ? it.content : ['function_call_output', 'custom_tool_call_output'].includes(it?.type) ? it.output : null;
     if (Array.isArray(historicalParts)) {
       for (const part of historicalParts) {
@@ -282,8 +275,8 @@ export function parseCodexRequest(body, isLatestTurn = () => false, agentMessage
       if (c.type === 'input_text') {
         const kind = classifyUserText(c.text);
         if (kind === 'prompt') promptTexts.push(c.text);
-        else if (kind === 'context') contextLines.push(c.text.trim());
-        else if (kind === 'aborted') contextLines.push('(The user interrupted the previous turn.)');
+        else if (kind === 'context') contextLines.push({ text: c.text.trim(), user: true });
+        else if (kind === 'aborted') contextLines.push({ text: '(The user interrupted the previous turn.)', user: true });
       } else if (c.type === 'input_image') {
         const block = imageBlock(c);
         if (block) images.push(block);
@@ -291,8 +284,11 @@ export function parseCodexRequest(body, isLatestTurn = () => false, agentMessage
     }
   }
 
-  let context = contextLines.join('\n\n');
-  if (context.length > MAX_CONTEXT_CHARS) context = `…\n${context.slice(-MAX_CONTEXT_CHARS)}`;
+  const { text: context, stats: contextStats } = retainHistory(contextLines, {
+    ...historyOptions,
+    reservedText: [body.instructions, ...agentsMd, skills, codexMemory, historyOptions.extraSystemPrompt, promptTexts.join('\n\n'), JSON.stringify(body.tools || [])].filter(Boolean).join('\n\n'),
+    imageCount: [...contextImages, ...images].filter((block) => block.type === 'image').length,
+  });
 
   return {
     cwd,
@@ -306,6 +302,7 @@ export function parseCodexRequest(body, isLatestTurn = () => false, agentMessage
     codexMemory,
     agentMessageIds,
     context,
+    contextStats,
     contextImages,
     promptText: promptTexts.join('\n\n'),
     images,
@@ -325,11 +322,12 @@ function dedupeAgents(blocks) {
 
 export function buildClaudeUserMessage(parsed, { newSession }) {
   let text = parsed.promptText;
-  if (parsed.context) {
+  const context = parsed.context || (parsed.contextStats?.omittedItems ? '[Earlier history could not fit beside the current request and instructions. Missing history is not permission; consult the original chat record when needed.]' : '');
+  if (context) {
     const intro = newSession
       ? 'Conversation so far in this Codex thread (before you joined, or from a point you have not seen):'
       : 'What happened in this Codex thread since your last turn (another model or Codex itself):';
-    text = `<codex_context>\n${intro}\n\n${parsed.context}\n</codex_context>\n\n${text || '(continue)'}`;
+    text = `<codex_context>\n${intro}\n\n${context}\n</codex_context>\n\n${text || '(continue)'}`;
   }
   if (!text && !parsed.images.length) text = '(continue)';
   const content = [];

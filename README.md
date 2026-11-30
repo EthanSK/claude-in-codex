@@ -147,11 +147,17 @@ When a request contains Codex's `<turn_aborted>` note, earlier user instructions
 
 | Switch | What the next model sees |
 |---|---|
-| GPT → Claude, first time in a chat | A new Claude session with the chat so far as text: your messages, GPT's replies, and GPT's commands with their output (each output cut to 2,000 characters). Only the latest 60,000 text characters are passed. Earlier user and tool-result images are also passed as image blocks, labelled as history. GPT's reasoning is encrypted by OpenAI, so Claude never sees it. |
+| GPT → Claude, first time in a chat | A new Claude session with available user messages, assistant replies and commands/results. History has an estimated token budget, described below, rather than a last-60,000-character slice. Earlier user and tool-result images are also passed as image blocks, labelled as history. GPT's reasoning is encrypted by OpenAI, so Claude never sees it. |
 | Back to Claude later | Claude resumes its own session and gets only what happened since its last reply. |
 | Claude → GPT | Claude's replies, as normal assistant messages. Not Claude's thinking or tool steps. Claude's file changes are on disk, so GPT can read them. |
 | You edit an earlier message | Claude starts a new session from the chat as it now looks. |
 | Fork that reaches the bridge | Its own fork of the parent chat's Claude session. |
+
+The retained-history target is **100,000 estimated tokens**, configurable with `historyTokenBudget` in the local bridge config. It is not 100,000 characters, an exact provider token count, or space reserved in every request. The bridge uses the model's observed context window, its configured window when no observation exists, or the conservative default. It reduces history to leave room for the current request, instructions, tool schemas, images, native Claude setup and a reply. The local text estimate uses UTF-8 bytes divided by three, plus a separate byte ceiling for dense text. No token-counting API or extra model summary is called. Actual provider usage remains authoritative.
+
+When available history fits, it is passed intact, including tool-result text. When it does not fit, the bridge keeps the opening user request and favours newer user corrections/approvals before filling with recent assistant and tool evidence. Excerpts stay in their original order. Oversized items keep their beginning and ending with a visible omission marker; historical calls and results retain their call IDs. The bridge does not try to guess approvals from keywords. Its `context-handoff` diagnostic records only budgets and retained/omitted/shortened counts, never the history itself.
+
+Normal native resumes still send only unseen history. A tool result returned to a waiting native process bypasses this historical excerpt selection. Claude Code may independently save a very large MCP result to a local file and return its path instead; Claude can read the relevant portion under the current permissions. This is a native output-size rule, not proof that the bridge dropped the result. Missing history is not permission, and this policy cannot recover encrypted, already-compacted or absent source history, guarantee every old decision survives an oversized chat, or guarantee the model follows it.
 
 ### Compaction
 

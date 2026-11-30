@@ -289,7 +289,11 @@ export function createBridge(initialConfig, state = new State()) {
     const sameProvider = (sid) => sid.startsWith('agy-') === antigravity;
     const parsed = parseCodexRequest(body, (sid, turnId) =>
       sameProvider(sid) && (!antigravity || ownsSession(sid)) && state.isLatestTurn(sid, turnId),
-    (sid) => state.agentMessageIds(sid));
+    (sid) => state.agentMessageIds(sid), {
+      contextWindow: state.contextWindow(modelCfg.slug) || modelCfg.contextWindow || config.defaultContextWindow,
+      historyTokenBudget: config.historyTokenBudget,
+      extraSystemPrompt: config.extraSystemPrompt,
+    });
     // Log request structure, never prompt text or credentials, when tracing missing side-chat context.
     log.debug(`Claude request shape ${JSON.stringify({ keys: Object.keys(body), inputCount: Array.isArray(body.input) ? body.input.length : 0, sandboxMode: parsed.sandboxMode, hasCwd: Boolean(parsed.cwd), hasResume: Boolean(parsed.resume) })}`);
     // Side chats / forked threads start from the parent's history: give them their own
@@ -308,6 +312,7 @@ export function createBridge(initialConfig, state = new State()) {
       results.turn.resume(stream, results);
       return;
     }
+    log.info(`context-handoff ${JSON.stringify({ thread: threadId, model: modelCfg.slug, session: parsed.resume ? 'resume' : 'new', ...parsed.contextStats })}`); // Counts only, never history text. — GPT-6.1 Sol
     if (parsed.hasCompactionTrigger && !antigravity && parsed.marker && !sameProvider(parsed.marker.sid)) {
       stream.fail('This bridge cannot compact this session through the selected model. Start a fresh Codex chat to continue.');
       return;
