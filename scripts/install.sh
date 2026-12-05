@@ -16,9 +16,31 @@ TAG="# codex-claude-bridge"
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 
-# --- find node and claude (login shell so nvm/homebrew PATHs are loaded) -------
-NODE="$(command -v node || true)"
-[ -z "$NODE" ] && NODE="$(zsh -lic 'command -v node' 2>/dev/null | tail -1 || true)"
+# Model Bar assembles a self-contained distribution at build time. Both
+# entry points share the same route editor, LaunchAgent and health check.
+PACKAGED=false
+case "${1:-}" in
+  --packaged)
+    [ "$#" -eq 3 ] || die "usage: install.sh --packaged /path/to/node /path/to/claude"
+    PACKAGED=true
+    NODE="$2"
+    CLAUDE="$3"
+    [[ "$NODE" = /* && "$CLAUDE" = /* ]] || die "packaged executable paths must be absolute"
+    [ -f "$DIR/node_modules/ws/package.json" ] || die "packaged bridge dependencies are missing"
+    [ ! -e "$PLIST" ] && [ ! -L "$PLIST" ] || die "an existing bridge installation was left in place"
+    if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
+      die "an existing bridge service was left running"
+    fi
+    ;;
+  "")
+    NODE="$(command -v node || true)"
+    [ -z "$NODE" ] && NODE="$(zsh -lic 'command -v node' 2>/dev/null | tail -1 || true)"
+    CLAUDE="$(command -v claude || true)"
+    [ -z "$CLAUDE" ] && CLAUDE="$(zsh -lic 'command -v claude' 2>/dev/null | tail -1 || true)"
+    [ -z "$CLAUDE" ] && [ -x "$HOME/.local/bin/claude" ] && CLAUDE="$HOME/.local/bin/claude"
+    ;;
+  *) die "unknown installer option" ;;
+esac
 [ -x "$NODE" ] || die "node not found. Install Node 22+ (brew install node)."
 # `node` on PATH may be a shell shim (nvm/volta/fnm wrapper) rather than the real
 # binary. launchd should exec the real binary: a shim that sources nvm.sh on every
@@ -30,17 +52,16 @@ NODE_MAJOR="$("$NODE" -p 'process.versions.node.split(".")[0]')"
 [ "$NODE_MAJOR" -ge 20 ] || die "Node $("$NODE" -v) is too old; need 20+."
 HAS_ZSTD="$("$NODE" -p 'typeof require("zlib").zstdDecompressSync === "function"')"
 
-CLAUDE="$(command -v claude || true)"
-[ -z "$CLAUDE" ] && CLAUDE="$(zsh -lic 'command -v claude' 2>/dev/null | tail -1 || true)"
-[ -z "$CLAUDE" ] && [ -x "$HOME/.local/bin/claude" ] && CLAUDE="$HOME/.local/bin/claude"
 [ -x "$CLAUDE" ] || die "claude CLI not found. Install Claude Code and run: claude auth login"
 say "node:   $NODE ($("$NODE" -v))"
 say "claude: $CLAUDE ($("$CLAUDE" --version 2>/dev/null | head -1))"
 
 # The bridge inspects each WebSocket message so a GPT-prewarmed side chat can
 # switch to Claude without sending that Claude request to OpenAI.
-command -v npm >/dev/null 2>&1 || die "npm not found. Install npm alongside Node.js."
-npm ci --omit=dev --prefix "$DIR"
+if [ "$PACKAGED" = false ]; then
+  command -v npm >/dev/null 2>&1 || die "npm not found. Install npm alongside Node.js."
+  npm ci --omit=dev --prefix "$DIR"
+fi
 
 # Reject unsupported routes before changing a service or its configuration.
 mkdir -p "$(dirname "$CODEX_CONFIG")"
@@ -66,7 +87,23 @@ fi
 
 # --- LaunchAgent ----------------------------------------------------------------
 SERVICE_PATH="$(dirname "$NODE"):$(dirname "$CLAUDE"):$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-cat > "$PLIST" <<PLIST
+PLIST_OUTPUT="$PLIST"
+if [ "$PACKAGED" = true ]; then
+  PLIST_OUTPUT="$(mktemp "$PLIST.XXXXXX")"
+  BOOTSTRAPPED=false
+  cleanup_packaged_plist() {
+    result=$?
+    if [ "$result" -ne 0 ] && [ "$PLIST_OUTPUT" -ef "$PLIST" ]; then
+      if [ "$BOOTSTRAPPED" = true ]; then
+        launchctl bootout "gui/$(id -u)" "$PLIST" >/dev/null 2>&1 || return
+      fi
+      /bin/rm "$PLIST"
+    fi
+    /bin/rm "$PLIST_OUTPUT"
+  }
+  trap cleanup_packaged_plist EXIT
+fi
+cat > "$PLIST_OUTPUT" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -89,12 +126,15 @@ cat > "$PLIST" <<PLIST
 </dict>
 </plist>
 PLIST
+[ "$PACKAGED" = false ] || ln "$PLIST_OUTPUT" "$PLIST"
 # Unload any previous copy of the service. `bootout` returns before launchd has
 # actually finished tearing the job down, and a `bootstrap` issued while the old
 # registration is still draining fails with "Bootstrap failed: 5: Input/output
 # error" (seen on re-install). So poll until the label is really gone instead of
 # relying on a fixed sleep.
-launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+if [ "$PACKAGED" = false ]; then
+  launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+fi
 for i in $(seq 1 40); do
   launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1 || break
   sleep 0.25
@@ -111,6 +151,7 @@ if ! launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null; then
   sleep 1
   launchctl bootstrap "gui/$(id -u)" "$PLIST" || die "launchctl bootstrap failed; see $LOG"
 fi
+BOOTSTRAPPED=true
 say "service started (logs: $LOG)"
 
 for i in $(seq 1 20); do

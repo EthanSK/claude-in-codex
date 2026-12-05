@@ -23,9 +23,43 @@ function isolatedInstaller(t) {
     fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
   }
   const config = path.join(home, '.codex/config.toml');
-  const run = (name, env = {}) => spawnSync('/bin/bash', [path.join(scripts, name)], { env: { ...process.env, TEST_INSTALLER_HOME: home, PATH: `${bin}:${process.env.PATH}`, ...env }, encoding: 'utf8', timeout: 5000 });
-  return { config, run, home };
+  const run = (name, env = {}, args = []) => spawnSync('/bin/bash', [path.join(scripts, name), ...args], { env: { ...process.env, TEST_INSTALLER_HOME: home, PATH: `${bin}:${process.env.PATH}`, ...env }, encoding: 'utf8', timeout: 5000 });
+  const packaged = () => {
+    const dependency = path.join(directory, 'node_modules/ws/package.json');
+    fs.mkdirSync(path.dirname(dependency), { recursive: true });
+    fs.writeFileSync(dependency, '{}');
+    fs.writeFileSync(path.join(bin, 'npm'), '#!/bin/sh\nexit 91\n');
+    return run('install.sh', {}, ['--packaged', process.execPath, path.join(bin, 'claude')]);
+  };
+  return { config, run, home, bin, packaged };
 }
+
+test('packaged setup needs no npm and leaves an existing service alone', (t) => {
+  const installer = isolatedInstaller(t);
+  const result = installer.packaged();
+  assert.equal(result.status, 0, result.stderr);
+  const plist = path.join(installer.home, 'Library/LaunchAgents/com.codex-claude-bridge.plist');
+  const before = fs.readFileSync(plist, 'utf8');
+  assert.ok(before.includes(process.execPath));
+  assert.match(fs.readFileSync(installer.config, 'utf8'), /127\.0\.0\.1:18787/);
+  assert.notEqual(installer.packaged().status, 0);
+  assert.equal(fs.readFileSync(plist, 'utf8'), before);
+});
+
+test('failed packaged setup leaves its original Codex route and can retry', (t) => {
+  const installer = isolatedInstaller(t);
+  const original = 'model = "gpt-test"\n';
+  fs.writeFileSync(installer.config, original);
+  const health = path.join(installer.bin, 'curl');
+  fs.writeFileSync(health, '#!/bin/sh\nexit 1\n');
+  const failed = installer.packaged();
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /bridge didn't start/);
+  assert.equal(fs.readFileSync(installer.config, 'utf8'), original);
+  assert.equal(fs.existsSync(path.join(installer.home, 'Library/LaunchAgents/com.codex-claude-bridge.plist')), false);
+  fs.writeFileSync(health, '#!/bin/sh\nexit 0\n');
+  assert.equal(installer.packaged().status, 0);
+});
 
 test('reinstalling on a different port updates only the managed Codex route', (t) => {
   const installer = isolatedInstaller(t);
