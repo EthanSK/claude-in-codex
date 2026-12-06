@@ -194,6 +194,36 @@ function decodeClientTextFrames(buf) {
   return texts;
 }
 
+test('GPT works before a Claude install and Claude recovers without a bridge restart', async (t) => {
+  const executable = path.join(tmp, 'later-installed-claude');
+  const local = createBridge({
+    ...DEFAULTS, port: 0, logLevel: 'error',
+    upstream: `http://127.0.0.1:${upstream.address().port}/backend-api/codex`,
+    claudePath: executable,
+  }, new State(path.join(tmp, 'later-install-state.json')));
+  await new Promise((resolve) => local.server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { local.server.closeAllConnections(); local.server.close(); });
+  const url = `http://127.0.0.1:${local.server.address().port}/backend-api/codex/responses`;
+  const send = async (model) => {
+    const response = await fetch(url, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: responsesBody(model, [envContext(workdir), userMsg('hello')]),
+    });
+    return { status: response.status, text: await response.text() };
+  };
+  const gpt = await send('gpt-6-sol');
+  assert.equal(gpt.status, 200);
+  assert.match(gpt.text, /response.completed/);
+  const missing = await send('claude-opus-5-5');
+  assert.match(missing.text, /Couldn't start Claude Code/);
+  fs.copyFileSync(fakeClaude, executable);
+  fs.chmodSync(executable, 0o755);
+  const ready = await send('claude-opus-5-5');
+  assert.equal(ready.status, 200);
+  assert.match(ready.text, /Done\./);
+  assert.match(ready.text, /response.completed/);
+});
+
 test('model catalog adds Claude models after GPT', async () => {
   const r = await request('/backend-api/codex/models?client_version=1.0', { method: 'GET' });
   assert.equal(r.status, 200);

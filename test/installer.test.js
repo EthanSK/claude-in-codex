@@ -46,6 +46,23 @@ test('packaged setup needs no npm and leaves an existing service alone', (t) => 
   assert.equal(fs.readFileSync(plist, 'utf8'), before);
 });
 
+test('packaged setup works before Claude is installed and discovers a later install', (t) => {
+  const installer = isolatedInstaller(t);
+  fs.unlinkSync(path.join(installer.bin, 'claude'));
+  const result = installer.packaged();
+  assert.equal(result.status, 0, result.stderr);
+  const configPath = path.join(installer.home, '.codex-claude-bridge/config.json');
+  const before = fs.readFileSync(configPath, 'utf8');
+  assert.equal(JSON.parse(before).claudePath, 'claude');
+  const plist = fs.readFileSync(path.join(installer.home, 'Library/LaunchAgents/com.codex-claude-bridge.plist'), 'utf8');
+  assert.ok(plist.includes(installer.bin));
+  fs.writeFileSync(path.join(installer.bin, 'claude'), '#!/bin/sh\necho ready\n', { mode: 0o755 });
+  const ready = spawnSync('claude', ['--version'], { env: { PATH: installer.bin }, encoding: 'utf8' });
+  assert.equal(ready.status, 0);
+  assert.equal(ready.stdout.trim(), 'ready');
+  assert.equal(fs.readFileSync(configPath, 'utf8'), before);
+});
+
 test('failed packaged setup leaves its original Codex route and can retry', (t) => {
   const installer = isolatedInstaller(t);
   const original = 'model = "gpt-test"\n';

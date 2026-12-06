@@ -52,9 +52,16 @@ NODE_MAJOR="$("$NODE" -p 'process.versions.node.split(".")[0]')"
 [ "$NODE_MAJOR" -ge 20 ] || die "Node $("$NODE" -v) is too old; need 20+."
 HAS_ZSTD="$("$NODE" -p 'typeof require("zlib").zstdDecompressSync === "function"')"
 
-[ -x "$CLAUDE" ] || die "claude CLI not found. Install Claude Code and run: claude auth login"
+CLAUDE_DIRECTORY="$(dirname "$CLAUDE")"
+if [ "$PACKAGED" = true ] && [ ! -x "$CLAUDE" ]; then
+  # A new Model Bar user can install/sign in to Claude Code later. Resolve it
+  # through the LaunchAgent's PATH on each new turn, including Homebrew installs.
+  CLAUDE=claude
+elif [ ! -x "$CLAUDE" ]; then
+  die "claude CLI not found. Install Claude Code and run: claude auth login"
+fi
 say "node:   $NODE ($("$NODE" -v))"
-say "claude: $CLAUDE ($("$CLAUDE" --version 2>/dev/null | head -1))"
+say "claude: $CLAUDE"
 
 # The bridge inspects each WebSocket message so a GPT-prewarmed side chat can
 # switch to Claude without sending that Claude request to OpenAI.
@@ -86,7 +93,7 @@ else
 fi
 
 # --- LaunchAgent ----------------------------------------------------------------
-SERVICE_PATH="$(dirname "$NODE"):$(dirname "$CLAUDE"):$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+SERVICE_PATH="$(dirname "$NODE"):$CLAUDE_DIRECTORY:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 PLIST_OUTPUT="$PLIST"
 if [ "$PACKAGED" = true ]; then
   PLIST_OUTPUT="$(mktemp "$PLIST.XXXXXX")"

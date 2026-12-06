@@ -21,6 +21,10 @@ Each entry looks like:
 
 ## Entries
 
+### 6 December 2026 — A packaged bridge can precede Claude Code
+
+Model Bar’s packaged installer can configure GPT routing before Claude Code is installed. Store the unresolved `claude` command and the normal user CLI directories in the LaunchAgent’s PATH, so a later native install is found on the next turn. Failed CLI capability probes remain uncached. An isolated same-server regression test proved GPT passthrough, a missing-Claude result and recovery after installing a CLI fixture, without restarting the bridge. Native subscription sign-in stays owned by Claude Code.
+
 (newest first)
 
 ---
