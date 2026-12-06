@@ -45,7 +45,7 @@ test('catalog fallback preserves client and account lists across outages and res
     });
     return { status: response.status, data: await response.json() };
   }
-  function gpt(result) { return result.data.models?.filter((m) => !m.slug.startsWith('claude-')).map((m) => m.slug); }
+  function gpt(result) { return result.data.models?.filter((m) => m.slug.startsWith('gpt-')).map((m) => m.slug); }
   assert.deepEqual(gpt(await catalog('0.158.0')), ['gpt-6-astra']);
   assert.deepEqual(gpt(await catalog('0.145.0')), ['gpt-5.5']);
   available = false;

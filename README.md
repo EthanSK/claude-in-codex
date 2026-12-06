@@ -221,7 +221,7 @@ The bridge keeps Claude Code's own agent and selectively transfers Codex context
 
 ### Updating models without reinstalling Codex
 
-Default Claude models live in `src/models.json`. Your optional `models` list in `~/.codex-claude-bridge/config.json` overrides that file. Model-only edits are picked up on the next local request or WebSocket message, including on connections already in use. No Codex reinstall or bridge restart is needed for those data edits. In Model Bar, use **Refresh models** from its right-click menu to fetch the updated list.
+Default Claude and Gemini models live in `src/models.json`. Your optional `models` list in `~/.codex-claude-bridge/config.json` overrides that file. Model-only edits are picked up on the next local request or WebSocket message, including on connections already in use. No Codex reinstall or bridge restart is needed for those data edits. In Model Bar, use **Refresh models** from its right-click menu to fetch the updated list.
 
 Already-running Claude turns keep their admitted model and settings. Removed entries remain routable in the running service so an existing chat or waiting tool result is not sent to GPT. Keep older entries in the data file too if those chats must remain usable after a later service restart; Fable 5.1 is retained with `hidden: true` for that reason. When replacing a version, show the new version and hide the old one rather than leaving both buttons visible. An incomplete or invalid JSON edit keeps the last valid list and logs one warning until the file is repaired.
 
@@ -256,24 +256,13 @@ The bridge passes `--dangerously-skip-permissions` on both new and resumed turns
 
 ## Optional Gemini 4 Neon
 
-Install [Antigravity CLI](https://antigravity.google/docs/install/) and sign in to a Google account whose plan lists Gemini 4 Neon in `agy models`. The bridge uses that existing login through Antigravity's [Agent Client Protocol](https://antigravity.google/docs/ide/extensions/acp/). Leave Antigravity on its signed-in Google provider.
+Install [Antigravity CLI](https://antigravity.google/docs/getting-started/) and sign in to a Google account whose plan lists Gemini 4 Neon in `agy models`. The bridge uses that existing login through Antigravity's [Agent Client Protocol](https://antigravity.google/docs/ide/extensions/acp/). Leave Antigravity on its signed-in Google provider.
 
-Add this field to `~/.codex-claude-bridge/config.json` alongside your existing settings. Set `antigravityPath` only if `agy` lives outside `~/.local/bin/agy`.
+Gemini 4 Neon is included by default. A missing CLI produces an install-help reply; after installing and signing in, send again without restarting the bridge. Login, model availability and usage-limit errors remain separate provider errors. Set `antigravityPath` only when `agy` is outside the service's normal CLI PATH.
 
-```json
-{
-  "antigravityModels": [
-    {
-      "slug": "gemini-4-neon",
-      "displayName": "Gemini 4 Neon",
-      "antigravityModel": "gemini-4-neon",
-      "contextWindow": 512000
-    }
-  ]
-}
-```
+Existing `antigravityModels` remains an explicit provider override: `[]` turns Gemini off, and a custom list replaces the shipped Gemini entries. An explicit `models` list still replaces the full shipped list. These choices are preserved. Model Bar may tag provider data it added to its own older packaged bridge as `modelBarDefaultAntigravityModels`; that tag permits later model-data updates only while the provider list remains unchanged. It does not confer ownership of other settings or replace a running service.
 
-On a fresh bridge process with this support, Codex lists **Gemini 4 Neon** with Low, Medium, High and Extra High reasoning. The [Model Bar](https://github.com/EthanSK/codex-model-bar) follows the same catalogue. Codex runs the tools it offers and applies its own approvals, while the bridge declines Antigravity's native permission requests. Each chat resumes its own Antigravity session. Side chats start a new session from the history supplied by Codex.
+With this support, Codex lists **Gemini 4 Neon** with Low, Medium, High and Extra High reasoning. The [Model Bar](https://github.com/EthanSK/codex-model-bar) follows the same catalogue. Codex runs the tools it offers and applies its own approvals, while the bridge declines Antigravity's native permission requests. Each chat resumes its own Antigravity session. Side chats start a new session from the history supplied by Codex.
 
 Neon gets short suggestions for the Codex tools available on that turn, such as how to find app actions, use the browser, or coordinate with other agents. Codex runs those tools and applies its usual permissions.
 

@@ -17,5 +17,11 @@
     "claudeModel": "claude-fable-5-1",
     "description": "Claude Fable 5.1, running through your Claude Code CLI.",
     "hidden": true
+  },
+  {
+    "slug": "gemini-4-neon",
+    "displayName": "Gemini 4 Neon",
+    "antigravityModel": "gemini-4-neon",
+    "contextWindow": 512000
   }
 ]

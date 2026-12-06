@@ -30,7 +30,7 @@ const permissions = new Map([
 for await (const line of readline.createInterface({ input: process.stdin })) {
   const { id, method, params, result } = JSON.parse(line);
   if (method === 'initialize') reply(id, { protocolVersion: 1 });
-  else if (method === 'session/new' && (scenario === 'compact' || endsAfterTool)) {
+  else if (method === 'session/new' && (scenario === 'compact' || scenario === 'simple-reply' || endsAfterTool)) {
     if (endsAfterTool) {
       toolSocket = params.mcpServers[0].env.find(({ name }) => name === 'CODEX_CLAUDE_BRIDGE_TOOLS_SOCKET').value;
     }
@@ -45,6 +45,11 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
     assert.equal(params.value, settings[params.configId]);
     reply(id, { configOptions: [{ id: params.configId, currentValue: params.value }] });
   } else if (method === 'session/prompt') {
+    if (scenario === 'simple-reply') {
+      update('agent_message_chunk', 'Gemini is ready.');
+      reply(id, { stopReason: 'end_turn' });
+      continue;
+    }
     if (endsAfterTool) {
       assert.equal(toolPromptAttempted, false, 'Never replay a prompt after a tool ran');
       toolPromptAttempted = true;

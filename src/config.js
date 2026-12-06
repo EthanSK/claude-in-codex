@@ -23,9 +23,14 @@ function readUserConfig() {
 
 function modelsFromConfig(user) {
   const configured = user.models === undefined ? JSON.parse(fs.readFileSync(new URL('./models.json', import.meta.url), 'utf8')) : user.models;
-  const antigravityModels = user.antigravityModels === undefined ? [] : user.antigravityModels;
+  const hasProviderOverride = user.antigravityModels !== undefined;
+  const antigravityModels = hasProviderOverride ? user.antigravityModels : [];
   if (!Array.isArray(configured) || !Array.isArray(antigravityModels)) throw new Error('Expected a model list');
-  const models = [...configured, ...antigravityModels];
+  // The old Gemini opt-in remains an explicit provider override, including an
+  // empty list. New installs use the shipped routes without a JSON setup step.
+  const base = user.models === undefined && hasProviderOverride
+    ? configured.filter((model) => !model.antigravityModel) : configured;
+  const models = [...base, ...antigravityModels];
   const slugs = new Set();
   for (const model of models) {
     if (!model || ['slug', 'displayName'].some((key) => typeof model[key] !== 'string' || !model[key].trim()) || slugs.has(model.slug)) {
@@ -89,7 +94,7 @@ export const DEFAULTS = {
   upstream: 'https://chatgpt.com/backend-api/codex',
   // Absolute path is best when running under launchd (PATH is minimal there).
   claudePath: 'claude',
-  antigravityPath: path.join(os.homedir(), '.local', 'bin', 'agy'),
+  antigravityPath: 'agy', // The installer supplies normal CLI locations on PATH, including a later install.
   // Models added to Codex's picker. Provider model IDs are kept separate from picker slugs.
   // Every displayName includes the model version (e.g. "Fable 5.2", not "Fable"), so
   // the picker always shows exactly which model a chat runs on.

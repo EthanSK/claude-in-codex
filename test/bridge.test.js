@@ -215,24 +215,28 @@ test('GPT works before a Claude install and Claude recovers without a bridge res
   assert.equal(gpt.status, 200);
   assert.match(gpt.text, /response.completed/);
   const missing = await send('claude-opus-5-5');
-  assert.match(missing.text, /Couldn't start Claude Code/);
+  assert.match(missing.text, /Claude Code isn't installed/);
   fs.copyFileSync(fakeClaude, executable);
   fs.chmodSync(executable, 0o755);
   const ready = await send('claude-opus-5-5');
   assert.equal(ready.status, 200);
   assert.match(ready.text, /Done\./);
   assert.match(ready.text, /response.completed/);
+  fs.unlinkSync(executable);
+  const removed = await send('claude-opus-5-5');
+  assert.match(removed.text, /Claude Code isn't installed/);
+  assert.match(removed.text, /response.completed/);
 });
 
-test('model catalog adds Claude models after GPT', async () => {
+test('model catalog adds Claude and Gemini models after GPT', async () => {
   const r = await request('/backend-api/codex/models?client_version=1.0', { method: 'GET' });
   assert.equal(r.status, 200);
   const { models } = JSON.parse(r.data);
-  assert.deepEqual(models.map((m) => m.slug), ['gpt-6-sol', 'claude-opus-5-5', 'claude-fable-5-2', 'claude-fable-5-1']);
+  assert.deepEqual(models.map((m) => m.slug), ['gpt-6-sol', 'claude-opus-5-5', 'claude-fable-5-2', 'claude-fable-5-1', 'gemini-4-neon']);
   const opus = models[1];
   assert.equal(opus.display_name, 'Opus 5.5');
   assert.equal(models[2].display_name, 'Fable 5.2', 'picker names always include the model version');
-  assert.deepEqual(models.filter((model) => model.visibility === 'list').map((model) => model.slug), ['gpt-6-sol', 'claude-opus-5-5', 'claude-fable-5-2'], 'a replacement hides the old picker/bar entry while retaining its route');
+  assert.deepEqual(models.filter((model) => model.visibility === 'list').map((model) => model.slug), ['gpt-6-sol', 'claude-opus-5-5', 'claude-fable-5-2', 'gemini-4-neon'], 'a replacement hides the old picker/bar entry while retaining its route');
   assert.equal(opus.comp_hash, 'abc', 'keeps comp_hash so switching models does not force compaction');
   assert.equal(opus.guardian, undefined);
   assert.ok(opus.priority > 1);
@@ -247,7 +251,7 @@ test('hidden upstream models stay available without appearing in the picker', ()
   const models = mergeCatalog({ ...DEFAULTS, hiddenModels }, new State(path.join(tmp, 'hidden-state.json')), [GPT_MODEL, ...olderModels]);
   for (const slug of hiddenModels) assert.equal(models.find((model) => model.slug === slug).visibility, 'hide');
   assert.equal(models.find((model) => model.slug === 'gpt-6-sol').visibility, 'list');
-  assert.deepEqual(models.slice(-3).map((model) => model.slug), ['claude-opus-5-5', 'claude-fable-5-2', 'claude-fable-5-1']);
+  assert.deepEqual(models.filter((model) => model.slug.startsWith('claude-')).map((model) => model.slug), ['claude-opus-5-5', 'claude-fable-5-2', 'claude-fable-5-1']);
 });
 
 test('Claude turn streams text, reasoning, web search and a marker; second turn resumes', async () => {

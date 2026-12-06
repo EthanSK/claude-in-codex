@@ -67,19 +67,22 @@ const EFFORT = {
 };
 
 let capabilityCache = null;
+const CLAUDE_INSTALL_HELP = "**Claude Code isn't installed.** [Install Claude Code](https://code.claude.com/docs/en/overview#get-started), then run `claude auth login` in Terminal and send again. No restart needed.";
 export async function claudeCapabilities(claudePath) {
   if (capabilityCache?.claudePath === claudePath) return capabilityCache.capabilities;
-  const help = await new Promise((resolve) => {
+  const probe = await new Promise((resolve) => {
     execFile(claudePath, ['--help'], { timeout: 15000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) =>
-      resolve(err ? '' : `${stdout}\n${stderr}`.trim()),
+      resolve({ help: err ? '' : `${stdout}\n${stderr}`.trim(), errorCode: err?.code }),
     );
   });
+  const help = probe.help;
   const capabilities = {
     ok: help.length > 0,
     permissionPrompts: help.includes('--permission-prompts'),
     effort: help.includes('--effort'),
     partial: help.includes('--include-partial-messages'),
   };
+  if (!capabilities.ok) capabilities.errorCode = probe.errorCode;
   // A startup timeout or temporarily missing executable must not disable Claude until restart.
   if (capabilities.ok) capabilityCache = { claudePath, capabilities };
   return capabilities;
@@ -149,7 +152,9 @@ export async function runClaudeTurn({ config, state, stream, parsed, modelCfg, e
   const caps = antigravity ? { ok: true } : await claudeCapabilities(config.claudePath);
   if (!caps.ok) {
     stream.textDelta(
-      `Couldn't start Claude Code (\`${config.claudePath}\`). Check it's installed and logged in (\`claude auth login\`), then set \`claudePath\` in ~/.codex-claude-bridge/config.json if it isn't on PATH.`,
+      caps.errorCode === 'ENOENT'
+        ? CLAUDE_INSTALL_HELP
+        : `Couldn't start Claude Code (\`${config.claudePath}\`). Run \`claude --help\` in Terminal to check it, then send again.`,
     );
     stream.closeOpen('final_answer');
     stream.complete(usageObject());
@@ -299,6 +304,8 @@ export async function runClaudeTurn({ config, state, stream, parsed, modelCfg, e
       env,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
+    let launchErrorCode;
+    child.once('error', (error) => { launchErrorCode = error.code; });
     const exited = new Promise((resolve) => child.on('close', resolve));
     diagnostics.processStarted({ id: nativeTurnId, kind, threadId: parsed.threadId, codexTurnId: parsed.codexTurnId, pid: child.pid, model: nativeModel, session });
     logLifecycle(log, 'spawn', { turn: nativeTurnId, ...(compact ? { kind } : {}), thread: parsed.threadId, codexTurn: parsed.codexTurnId, pid: child.pid, model: nativeModel, session, codexTools: catalog.size });
@@ -478,9 +485,21 @@ export async function runClaudeTurn({ config, state, stream, parsed, modelCfg, e
     if (!stream?.canSend) return;
 
     const r = ctx.result;
+    if (!antigravity && launchErrorCode === 'ENOENT' && !compact) {
+      stream.textDelta(CLAUDE_INSTALL_HELP);
+      stream.closeOpen('final_answer');
+      stream.complete(usageObject());
+      return;
+    }
     if (antigravity && (!r || r.is_error)) {
       const reason = r?.result || `Process exited with code ${exitCode}.`;
       log.error(`antigravity failed: ${reason}`);
+      if (!compact && r?.setupProblem === 'missing-cli') {
+        stream.textDelta("**Antigravity CLI isn't installed.** Gemini 4 Neon runs through it. [Install Antigravity CLI](https://antigravity.google/docs/getting-started/), sign in with Google AI Pro or Ultra, then send again. No restart needed.");
+        stream.closeOpen('final_answer');
+        stream.complete(usageObject());
+        return;
+      }
       stream.fail(`Antigravity stopped. ${reason}`);
       return;
     }

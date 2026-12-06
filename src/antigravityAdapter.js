@@ -85,7 +85,13 @@ async function run({
     }
     pending.clear();
   };
-  child.once('error', () => abortPending(new Error('Could not launch agy. Install Antigravity CLI and check antigravityPath.')));
+  child.once('error', (cause) => {
+    const error = new Error(cause.code === 'ENOENT'
+      ? 'Antigravity CLI was not found. Install it and sign in, then send again.'
+      : 'Could not launch Antigravity CLI. Check its configured path and permissions.');
+    if (cause.code === 'ENOENT') error.setupProblem = 'missing-cli';
+    abortPending(error);
+  });
   child.once('close', (code) => abortPending(new Error(`Antigravity exited during the turn (code ${code}).`)));
   child.stdin.on('error', () => abortPending(new Error('Antigravity closed its input.')));
   child.stderr.resume();
@@ -241,7 +247,8 @@ try {
     break;
   }
 } catch (error) {
-  emit({ type: 'result', is_error: true, result: error.message });
+  emit({ type: 'result', is_error: true, result: error.message,
+    ...(error.setupProblem ? { setupProblem: error.setupProblem } : {}) });
   process.exitCode = 1;
 } finally {
   input.close();

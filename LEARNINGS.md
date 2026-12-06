@@ -21,6 +21,10 @@ Each entry looks like:
 
 ## Entries
 
+### 6 December 2026 — Gemini defaults and missing CLI recovery
+
+Gemini ships in models.json; a legacy explicit antigravityModels list, including [], overrides only shipped Gemini routes. Keep full custom models authoritative and validate before publishing a refreshed list. Report actual spawn ENOENT as install help without creating a native session marker. Other startup failures retain their distinct error. Same-server fixtures cover missing CLI, a later PATH installation and a permission failure, using fake providers only.
+
 ### 6 December 2026 — A packaged bridge can precede Claude Code
 
 Model Bar’s packaged installer can configure GPT routing before Claude Code is installed. Store the unresolved `claude` command and the normal user CLI directories in the LaunchAgent’s PATH, so a later native install is found on the next turn. Failed CLI capability probes remain uncached. An isolated same-server regression test proved GPT passthrough, a missing-Claude result and recovery after installing a CLI fixture, without restarting the bridge. Native subscription sign-in stays owned by Claude Code.

@@ -14,25 +14,78 @@ const bridgeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'ccb-neon-config-'));
 process.env.CODEX_CLAUDE_BRIDGE_HOME = bridgeHome;
 after(() => fs.rmSync(bridgeHome, { recursive: true, force: true }));
 
-test('Antigravity models are opt-in, preserve the default routes and expose their supported settings', async () => {
+test('Gemini is a default while explicit provider choices and legacy opt-ins remain intact', async () => {
   const { loadModels } = await import('../src/config.js');
   const { mergeCatalog } = await import('../src/catalog.js');
   const defaults = loadModels();
   const file = path.join(bridgeHome, 'config.json');
   try {
+    assert.equal(defaults.filter((model) => model.slug === neon.slug).length, 1);
     fs.writeFileSync(file, JSON.stringify({ antigravityModels: [neon] }));
-    assert.deepEqual(loadModels(), [...defaults, neon]);
+    assert.deepEqual(loadModels(), [...defaults.filter((model) => !model.antigravityModel), neon]);
     const catalog = mergeCatalog({ models: loadModels() }, { contextWindow: () => null }, []);
     const listed = catalog.find((m) => m.slug === neon.slug);
     assert.deepEqual(listed.supported_reasoning_levels.map(({ effort }) => effort), ['low', 'medium', 'high', 'xhigh']);
     assert.deepEqual(listed.service_tiers, []);
     assert.deepEqual(listed.input_modalities, ['text', 'image']);
     assert.equal(listed.shell_type, 'shell_command');
+    fs.writeFileSync(file, JSON.stringify({ antigravityModels: [] }));
+    assert.ok(!loadModels().some((model) => model.antigravityModel));
+    const custom = defaults.filter((model) => !model.antigravityModel);
+    fs.writeFileSync(file, JSON.stringify({ models: custom }));
+    assert.deepEqual(loadModels(), custom);
+    fs.writeFileSync(file, JSON.stringify({ antigravityModels: null }));
+    assert.throws(loadModels, /Expected a model list/);
     fs.writeFileSync(file, JSON.stringify({ antigravityModels: [{ ...neon, claudeModel: 'opus' }] }));
     assert.throws(loadModels, /exactly one claudeModel or antigravityModel/);
   } finally {
     fs.rmSync(file, { force: true });
   }
+});
+
+test('missing Gemini installation gives setup help and a later PATH install works on the same bridge', async (t) => {
+  const { createBridge } = await import('../src/server.js');
+  const { DEFAULTS } = await import('../src/config.js');
+  const { State } = await import('../src/state.js');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ccb-neon-later-'));
+  const bin = path.join(home, 'bin');
+  fs.mkdirSync(bin);
+  const previous = ['HOME', 'PATH', 'FAKE_AGY_SCENARIO'].map((key) => [key, process.env[key]]);
+  process.env.HOME = home;
+  process.env.PATH = `${bin}:${path.dirname(process.execPath)}:/usr/bin:/bin`;
+  process.env.FAKE_AGY_SCENARIO = 'simple-reply';
+  const state = new State(path.join(home, 'state.json'));
+  const { server } = createBridge({ ...DEFAULTS, logLevel: 'error', antigravityPath: 'agy',
+    upstream: 'http://127.0.0.1:1/backend-api/codex' }, state);
+  t.after(() => {
+    server.closeAllConnections(); server.close(); state.flush();
+    for (const [key, value] of previous) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const send = async () => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/backend-api/codex/responses`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'thread-id': 'later-neon-install' },
+      body: JSON.stringify({ model: neon.slug, reasoning: { effort: 'low' },
+        tools: [{ type: 'function', name: 'echo', parameters: { type: 'object', properties: {} } }], input: [
+        { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Hello' }] },
+      ] }),
+    });
+    return response.text();
+  };
+  const missing = await send();
+  assert.match(missing, /Antigravity CLI isn't installed/);
+  assert.match(missing, /https:\/\/antigravity.google\/docs\/getting-started\//);
+  assert.match(missing, /response.completed/);
+  assert.deepEqual(state.data.sessions, {});
+  fs.copyFileSync(fileURLToPath(new URL('./fixtures/fake-agy.js', import.meta.url)), path.join(bin, 'agy'));
+  fs.chmodSync(path.join(bin, 'agy'), 0o755);
+  assert.match(await send(), /Gemini is ready/);
+  fs.chmodSync(path.join(bin, 'agy'), 0o600);
+  const permissionFailure = await send();
+  assert.match(permissionFailure, /response.failed/);
+  assert.match(permissionFailure, /configured path and permissions/);
+  assert.doesNotMatch(permissionFailure, /isn't installed/);
 });
 
 function runAdapter(scenario, expectedStatus = 0) {
