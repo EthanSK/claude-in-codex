@@ -1,0 +1,86 @@
+[
+  {
+    "phase": "tools",
+    "update": {
+      "sessionUpdate": "usage_update",
+      "used": 0,
+      "size": 1048576
+    }
+  },
+  {
+    "phase": "tools",
+    "update": {
+      "sessionUpdate": "usage_update",
+      "used": 11026,
+      "size": 1048576
+    }
+  },
+  {
+    "phase": "tools",
+    "update": {
+      "sessionUpdate": "usage_update",
+      "used": 11185,
+      "size": 1048576
+    }
+  },
+  {
+    "phase": "tools",
+    "update": {
+      "sessionUpdate": "usage_update",
+      "used": 11263,
+      "size": 1048576
+    }
+  },
+  {
+    "phase": "tools",
+    "update": {
+      "sessionUpdate": "usage_update",
+      "used": 11341,
+      "size": 1048576
+    }
+  },
+  {
+    "phase": "tools",
+    "update": {
+      "sessionUpdate": "usage_update",
+      "used": 11392,
+      "size": 1048576
+    }
+  },
+  {
+    "phase": "tools",
+    "result": {
+      "stopReason": "end_turn",
+      "usage": {
+        "inputTokens": 19575,
+        "outputTokens": 367,
+        "cachedReadTokens": 36265,
+        "cachedWriteTokens": 0,
+        "thoughtTokens": 210,
+        "totalTokens": 56207
+      }
+    }
+  },
+  {
+    "phase": "followup",
+    "update": {
+      "sessionUpdate": "usage_update",
+      "used": 11488,
+      "size": 1048576
+    }
+  },
+  {
+    "phase": "followup",
+    "result": {
+      "stopReason": "end_turn",
+      "usage": {
+        "inputTokens": 2145,
+        "outputTokens": 21,
+        "cachedReadTokens": 9322,
+        "cachedWriteTokens": 0,
+        "thoughtTokens": 16,
+        "totalTokens": 11488
+      }
+    }
+  }
+]

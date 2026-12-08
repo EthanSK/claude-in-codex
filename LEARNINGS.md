@@ -21,6 +21,14 @@ Each entry looks like:
 
 ## Entries
 
+### 8 December 2026 — Gemini compaction must use context occupancy, not cumulative work
+
+A real side chat reported 3,944,024 input tokens after 17 Codex handoffs and 2,192,867 after its next reply. Codex consequently compacted before each follow-up. ACP's prompt-result usage aggregates repeated input/cache reads across native model calls; those counters cannot describe one context window. A separate harmless native probe confirmed 56,207 work tokens against only 11,392 currently retained tokens, and a 1,048,576-token native window. The old adapter also counted thoughtTokens twice: they are already included in outputTokens.
+
+Use matching-session `usage_update.used/size` snapshots for the Codex context meter, including tool handoffs and compaction; reset the snapshot for each prompt and ignore invalid or replayed data. Keep whole-prompt work separately as provider_usage. Partition only the remaining footprint into reported input/output, because native compaction may have discarded earlier outputs; aggregate cached work cannot establish the remaining cached partition. Preserve a genuine above-window snapshot instead of clamping or disabling compaction. Older agents without snapshots retain their prior aggregate fallback. Feed the observed native window into the existing modelUsage/state/catalogue path rather than hard-coding a larger limit. Native session history, permissions and real compaction remain intact.
+
+The observed numeric envelope is retained in test/fixtures/antigravity-usage.json with provenance. Regressions cover fresh/resumed usage, invalid/unrelated snapshots, real overflow, compaction reset, tool handoff, dynamic catalogue window and repeated follow-ups below the threshold. The old adapter fails the observed-counter regression.
+
 ### 8 December 2026 — Antigravity wraps Codex MCP permission requests
 
 The actual 1.5.26 ACP permission envelope uses `name: call_mcp_tool` and `rawInput: {ServerName, ToolName, Arguments}`, also repeated in `args`. The previous adapter recognized only the combined `mcp_codex_<tool>` name, so it declined a valid `codex/exec` request. The affected Gemini turn then ended without an answer and with zero Codex handoffs. This is separate from reasoning-only completion after already-executed tools.

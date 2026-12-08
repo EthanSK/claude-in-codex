@@ -22,7 +22,12 @@ let compactedNativeHistory = false;
 let toolPromptAttempted = false;
 const scenario = process.env.FAKE_AGY_SCENARIO;
 const wrappedPermission = scenario?.startsWith('wrapped-');
-const endsAfterTool = ['commentary-then-tool', 'commentary-then-tool-and-thought', 'answer-after-tool'].includes(scenario);
+const contextScenario = scenario?.startsWith('context-usage');
+const usageFixture = contextScenario ? JSON.parse(fs.readFileSync(new URL('./antigravity-usage.json', import.meta.url), 'utf8')) : null;
+const usageUpdate = (used, size = 1048576, sessionId = sid) => emit({
+  method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used, size } },
+});
+const endsAfterTool = ['commentary-then-tool', 'commentary-then-tool-and-thought', 'answer-after-tool', 'context-then-tool'].includes(scenario);
 let toolSocket;
 const permissions = new Map([
   [101, [sid, 'mcp_codex_echo', 'temporary']],
@@ -40,6 +45,7 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   }
   else if (method === 'session/load') {
     assert.equal(params.sessionId, sid);
+    if (contextScenario) usageUpdate(900000);
     update('agent_message_chunk', 'Old replayed history');
     reply(id, {});
   } else if (method === 'session/set_config_option') {
@@ -47,6 +53,25 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
     assert.equal(params.value, settings[params.configId]);
     reply(id, { configOptions: [{ id: params.configId, currentValue: params.value }] });
   } else if (method === 'session/prompt') {
+    if (contextScenario) {
+      if (params.prompt[0].text === '/compact') {
+        usageUpdate(900000);
+        reply(id, { stopReason: 'end_turn' });
+        continue;
+      }
+      const phase = scenario === 'context-usage-resume' ? 'followup' : 'tools';
+      for (const item of usageFixture.filter((item) => item.phase === phase && item.update)) {
+        emit({ method: 'session/update', params: { sessionId: sid, update: item.update } });
+      }
+      if (scenario === 'context-usage-invalid') {
+        usageUpdate(null); usageUpdate(-1); usageUpdate(1, null); usageUpdate(999999, 1048576, 'wrong-session');
+      }
+      if (scenario === 'context-usage-overflow') usageUpdate(1048577);
+      if (scenario === 'context-usage-compact') usageUpdate(3000);
+      update('agent_message_chunk', 'Current context verified');
+      reply(id, usageFixture.find((item) => item.phase === phase && item.result).result);
+      continue;
+    }
     if (wrappedPermission) {
       assert.equal(toolPromptAttempted, false, 'Do not replay an approved tool or an untracked call');
       toolPromptAttempted = true;
@@ -69,6 +94,7 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
     if (endsAfterTool) {
       assert.equal(toolPromptAttempted, false, 'Never replay a prompt after a tool ran');
       toolPromptAttempted = true;
+      if (scenario === 'context-then-tool') usageUpdate(21000);
       update('agent_message_chunk', 'I’ll check the file.');
       emit({
         method: 'session/update',
@@ -84,9 +110,10 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
         responses.close();
         socket.destroy();
       }
-      if (scenario === 'answer-after-tool') update('agent_message_chunk', 'I found the file.');
+      if (scenario === 'context-then-tool') usageUpdate(25000);
+      if (scenario === 'answer-after-tool' || scenario === 'context-then-tool') update('agent_message_chunk', 'I found the file.');
       else if (scenario === 'commentary-then-tool-and-thought') update('agent_thought_chunk', 'Only internal reasoning followed the work.');
-      reply(id, { stopReason: 'end_turn' });
+      reply(id, { stopReason: 'end_turn', ...(scenario === 'context-then-tool' ? { usage: { inputTokens: 2000000, cachedReadTokens: 1900000, outputTokens: 5000, thoughtTokens: 1000 } } : {}) });
       continue;
     }
     if (scenario === 'denied-tool' || scenario === 'approved-tool') {
@@ -174,7 +201,7 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
     if (!permissions.size) {
       update('agent_thought_chunk', 'Thinking');
       update('agent_message_chunk', 'Verified');
-      reply(promptId, { stopReason: 'end_turn', usage: { inputTokens: 7, cachedReadTokens: 13, outputTokens: 2, thoughtTokens: 5 } });
+      reply(promptId, { stopReason: 'end_turn', usage: { inputTokens: 7, cachedReadTokens: 13, outputTokens: 7, thoughtTokens: 5 } });
     }
   }
 }

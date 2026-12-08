@@ -66,6 +66,7 @@ async function run({
   let stopped = false;
   let sawReply = false;
   let hasFinalReply = false;
+  let contextUsage = null;
   const possibleToolRuns = new Map();
   let untrackedTool = false;
   const send = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
@@ -107,7 +108,15 @@ async function run({
   function onAgentRequest({ id, method, params }) {
     if (method === 'session/update' && id === undefined) {
       const update = params?.update;
-      if (compact || !prompting || params?.sessionId !== sessionId) return;
+      if (!prompting || params?.sessionId !== sessionId) return;
+      if (update?.sessionUpdate === 'usage_update'
+        && Number.isSafeInteger(update.used) && update.used >= 0
+        && Number.isSafeInteger(update.size) && update.size > 0) {
+        contextUsage = { used: update.used, size: update.size };
+        emit({ type: 'assistant', message: { usage: contextTokenCounts(contextUsage) } });
+        return;
+      }
+      if (compact) return;
       if (update?.sessionUpdate === 'tool_call') {
         const callId = update.toolCallId;
         // Progress before a new tool call is already commentary in Codex.
@@ -202,6 +211,7 @@ async function run({
     emit({ type: 'system', subtype: 'init', session_id: sid });
     prompting = true;
     async function sendPrompt(blocks) {
+      contextUsage = null;
       const result = await rpc('session/prompt', { sessionId, prompt: blocks });
       const allowedStops = compact ? ['end_turn'] : ['end_turn', 'max_tokens'];
       if (!allowedStops.includes(result?.stopReason)) {
@@ -230,15 +240,18 @@ async function run({
       throw new Error('Gemini stopped before giving a final reply. Check any tool results before retrying.');
     }
 
-    // ACP reports fresh input, cached input, and thought tokens separately.
-    const counts = {
+    // Whole-prompt work rereads the same context across tool calls; it is not the current footprint.
+    // Thinking is a subset of ACP outputTokens. Found and fixed by GPT-6.1 Sol.
+    const providerUsage = {
       input_tokens: usage.inputTokens || 0,
       cache_read_input_tokens: usage.cachedReadTokens || 0,
       cache_creation_input_tokens: usage.cachedWriteTokens || 0,
-      output_tokens: (usage.outputTokens || 0) + (usage.thoughtTokens || 0),
+      output_tokens: usage.outputTokens || 0,
     };
+    const counts = contextUsage ? contextTokenCounts(contextUsage, providerUsage.output_tokens) : providerUsage;
     emit({ type: 'assistant', message: { usage: counts } });
-    emit({ type: 'result', session_id: sid, usage: counts });
+    emit({ type: 'result', session_id: sid, usage: counts, provider_usage: providerUsage,
+      ...(contextUsage ? { modelUsage: { [model]: { contextWindow: contextUsage.size } } } : {}) });
   } finally {
     lines.close();
     child.stdin.end();
@@ -247,6 +260,19 @@ async function run({
     timer.unref();
     child.once('close', () => clearTimeout(timer));
   }
+}
+
+/** Reports the current footprint to Codex; cumulative provider work stays separate. — GPT-6.1 Sol */
+function contextTokenCounts(contextUsage, outputTokens = 0) {
+  // A native compact can discard earlier output. Keep this split within the actual remaining footprint.
+  // Cached work cannot be partitioned from ACP's aggregate counters. Found and fixed by GPT-6.1 Sol.
+  const output = Math.min(outputTokens, contextUsage.used);
+  return {
+    input_tokens: contextUsage.used - output,
+    cache_read_input_tokens: 0,
+    cache_creation_input_tokens: 0,
+    output_tokens: output,
+  };
 }
 
 const input = readline.createInterface({ input: process.stdin });

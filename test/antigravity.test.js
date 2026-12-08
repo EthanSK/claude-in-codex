@@ -88,7 +88,7 @@ test('missing Gemini installation gives setup help and a later PATH install work
   assert.doesNotMatch(permissionFailure, /isn't installed/);
 });
 
-function runAdapter(scenario, expectedStatus = 0) {
+function runAdapter(scenario, expectedStatus = 0, extraInput = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ccb-neon-'));
   const resume = 'agy-8ec454da-f0d0-48bf-b487-429d0d2005fa';
   try {
@@ -107,6 +107,7 @@ function runAdapter(scenario, expectedStatus = 0) {
         system: 'system notes',
         content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'image-data' } }],
         tools: ['echo'], mcpServers: [],
+        ...extraInput,
       }) + '\n',
       encoding: 'utf8',
       timeout: 10_000,
@@ -136,6 +137,22 @@ test('Antigravity recognizes the observed wrapped MCP request and rejects unowne
     assert.equal(events.at(-1).is_error, undefined, scenario);
     assert.equal(events.find((event) => event.event?.delta?.type === 'text_delta').event.delta.text,
       scenario === 'wrapped-offered-tool' ? 'Wrapped Codex tool approved once' : 'Unsupported tool declined');
+  }
+});
+
+test('Antigravity reports current context, not aggregate work, and keeps provider totals separate', () => {
+  for (const [scenario, used] of [['context-usage', 11392], ['context-usage-resume', 11488],
+    ['context-usage-invalid', 11392], ['context-usage-overflow', 1048577], ['context-usage-compact', 3000]]) {
+    const events = runAdapter(scenario, 0, { compact: scenario.endsWith('-compact') });
+    const result = events.at(-1);
+    const u = result.usage;
+    assert.equal(u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens + u.output_tokens, used, scenario);
+    assert.equal(result.modelUsage['gemini-4-neon'].contextWindow, 1048576, scenario);
+    if (scenario === 'context-usage') {
+      assert.equal(result.provider_usage.input_tokens, 19575);
+      assert.equal(result.provider_usage.cache_read_input_tokens, 36265);
+      assert.equal(result.provider_usage.output_tokens, 367, 'Thinking is already included in output');
+    }
   }
 });
 
@@ -249,12 +266,13 @@ test('Antigravity requires a final answer after its last Codex tool handoff', as
       .map((line) => JSON.parse(line.slice(6))).at(-1);
   }
 
-  for (const scenario of ['commentary-then-tool', 'commentary-then-tool-and-thought', 'answer-after-tool']) {
+  for (const scenario of ['commentary-then-tool', 'commentary-then-tool-and-thought', 'answer-after-tool', 'context-then-tool']) {
     process.env.FAKE_AGY_SCENARIO = scenario;
     const input = [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Check the file.' }] }];
     const first = await turn(scenario, input);
     assert.equal(first.type, 'response.completed');
     assert.equal(first.response.end_turn, false);
+    if (scenario === 'context-then-tool') assert.equal(first.response.usage.total_tokens, 21000);
     const items = first.response.output;
     assert.equal(items.find((item) => item.type === 'message')?.phase, 'commentary');
     const call = items.find((item) => item.type === 'function_call');
@@ -263,9 +281,25 @@ test('Antigravity requires a final answer after its last Codex tool handoff', as
       ...input, ...items,
       { type: 'function_call_output', call_id: call.call_id, output: 'tool completed' },
     ]);
-    if (scenario === 'answer-after-tool') {
+    if (scenario === 'answer-after-tool' || scenario === 'context-then-tool') {
       assert.equal(final.type, 'response.completed');
       assert.equal(final.response.output.find((item) => item.phase === 'final_answer')?.content[0].text, 'I found the file.');
+      if (scenario === 'context-then-tool') {
+        assert.equal(final.response.usage.total_tokens, 25000, 'Aggregate work must not force the next turn to compact');
+        assert.equal(state.contextWindow(neon.slug), 1048576);
+        const { mergeCatalog } = await import('../src/catalog.js');
+        assert.equal(mergeCatalog({ models: [neon] }, state, []).find((m) => m.slug === neon.slug).context_window, 1048576);
+        process.env.FAKE_AGY_SCENARIO = 'context-usage';
+        let history = [...input, ...final.response.output];
+        for (let index = 0; index < 2; index++) {
+          history.push({ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Continue.' }] });
+          const next = await turn(scenario, history);
+          assert.equal(next.type, 'response.completed');
+          assert.equal(next.response.usage.total_tokens, 11392);
+          assert.ok(next.response.usage.total_tokens < state.contextWindow(neon.slug) * .9);
+          history.push(...next.response.output);
+        }
+      }
     } else {
       assert.equal(final.type, 'response.failed');
       assert.match(final.response.error.message, /^Antigravity stopped\. Gemini stopped before giving a final reply/);
