@@ -21,6 +21,14 @@ Each entry looks like:
 
 ## Entries
 
+### 8 December 2026 — Antigravity wraps Codex MCP permission requests
+
+The actual 1.5.26 ACP permission envelope uses `name: call_mcp_tool` and `rawInput: {ServerName, ToolName, Arguments}`, also repeated in `args`. The previous adapter recognized only the combined `mcp_codex_<tool>` name, so it declined a valid `codex/exec` request. The affected Gemini turn then ended without an answer and with zero Codex handoffs. This is separate from reasoning-only completion after already-executed tools.
+
+Match the structured destination against the existing per-turn Codex server and offered catalogue. Reject foreign servers, unoffered tools, native tools with lookalike fields, missing identities, inconsistent duplicate identities, wrong sessions and compaction permissions. Keep `allow_once` only, native sandbox restrictions and Codex's own downstream approvals. Never infer authorization from the display title or globally enable permission bypass. The adapter is spawned afresh each Gemini turn, so this localized update needs no shared-service restart.
+
+An isolated real Google-subscription echo probe captured the sanitized envelope in `test/fixtures/antigravity-mcp-permission.json`; its neighbouring note records provenance. The regression failed against the previous adapter and passes with the exact valid shape plus six refusal variants. Existing no-replay/final-answer/session-continuity tests remain intact.
+
 ### 6 December 2026 — Gemini defaults and missing CLI recovery
 
 Gemini ships in models.json; a legacy explicit antigravityModels list, including [], overrides only shipped Gemini routes. Keep full custom models authoritative and validate before publishing a refreshed list. Report actual spawn ENOENT as install help without creating a native session marker. Other startup failures retain their distinct error. Same-server fixtures cover missing CLI, a later PATH installation and a permission failure, using fake providers only.

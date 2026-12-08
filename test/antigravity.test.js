@@ -129,6 +129,16 @@ test('Antigravity resumes without replay, maps attachments and grants only curre
   assert.equal(events.at(-1).usage.output_tokens, 7);
 });
 
+test('Antigravity recognizes the observed wrapped MCP request and rejects unowned or ambiguous tools', () => {
+  for (const scenario of ['wrapped-offered-tool', 'wrapped-foreign-server', 'wrapped-unoffered-tool',
+    'wrapped-native-tool', 'wrapped-wrong-session', 'wrapped-missing-identity', 'wrapped-conflicting-identity']) {
+    const events = runAdapter(scenario);
+    assert.equal(events.at(-1).is_error, undefined, scenario);
+    assert.equal(events.find((event) => event.event?.delta?.type === 'text_delta').event.delta.text,
+      scenario === 'wrapped-offered-tool' ? 'Wrapped Codex tool approved once' : 'Unsupported tool declined');
+  }
+});
+
 test('Antigravity continues a reasoning-only turn once and sends the visible reply', () => {
   const events = runAdapter('reasoning-only');
   assert.deepEqual(events.filter((e) => e.event?.delta?.type === 'text_delta').map((e) => e.event.delta.text), ['Visible continuation']);

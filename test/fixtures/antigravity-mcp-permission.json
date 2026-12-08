@@ -1,0 +1,22 @@
+{
+  "jsonrpc": "2.0",
+  "id": 101,
+  "method": "session/request_permission",
+  "params": {
+    "sessionId": "8ec454da-f0d0-48bf-b487-429d0d2005fa",
+    "toolCall": {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "fixture-call",
+      "name": "call_mcp_tool",
+      "args": { "Arguments": {}, "ServerName": "codex", "ToolName": "echo" },
+      "status": "pending",
+      "kind": "execute",
+      "title": "MCP Tool echo",
+      "rawInput": { "Arguments": {}, "ServerName": "codex", "ToolName": "echo" }
+    },
+    "options": [
+      { "optionId": "allow", "name": "Allow", "kind": "allow_once" },
+      { "optionId": "deny", "name": "Deny", "kind": "reject_once" }
+    ]
+  }
+}

@@ -132,7 +132,16 @@ async function run({
     if (id === undefined) return;
     if (method === 'session/request_permission') {
       // Codex enforces approvals for these exact tools. Decline native permissions and persistent grants.
-      const allowed = !compact && prompting && params?.sessionId === sessionId && offered.has(params.toolCall?.name);
+      const call = params?.toolCall;
+      const target = call?.name === 'call_mcp_tool' ? call.rawInput : null;
+      // Current ACP wraps MCP calls; match the exact per-turn server/tool, never its display title.
+      // Keep mismatched duplicate routing fields ineligible. Found and fixed by GPT-6.1 Sol.
+      const wrappedCodexTool = target?.ServerName === CODEX_TOOLS_SERVER
+        && typeof target.ToolName === 'string'
+        && offered.has(`mcp_${CODEX_TOOLS_SERVER}_${target.ToolName}`)
+        && (call.args === undefined || (call.args?.ServerName === target.ServerName && call.args?.ToolName === target.ToolName));
+      const allowed = !compact && prompting && params?.sessionId === sessionId
+        && (offered.has(call?.name) || wrappedCodexTool);
       const option = params?.options?.find((candidate) => candidate.kind === (allowed ? 'allow_once' : 'reject_once'));
       const outcome = option ? { outcome: 'selected', optionId: option.optionId } : { outcome: 'cancelled' };
       // Antigravity ends the prompt after a rejection. Its pending tool event

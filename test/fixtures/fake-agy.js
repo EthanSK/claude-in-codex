@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Fake ACP provider for bridge tests, including observed and deliberately invalid permission envelopes. — GPT-6.1 Sol
 import assert from 'node:assert/strict';
 import readline from 'node:readline';
 import fs from 'node:fs';
@@ -20,6 +21,7 @@ let firstReasoningOnly = false;
 let compactedNativeHistory = false;
 let toolPromptAttempted = false;
 const scenario = process.env.FAKE_AGY_SCENARIO;
+const wrappedPermission = scenario?.startsWith('wrapped-');
 const endsAfterTool = ['commentary-then-tool', 'commentary-then-tool-and-thought', 'answer-after-tool'].includes(scenario);
 let toolSocket;
 const permissions = new Map([
@@ -45,6 +47,20 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
     assert.equal(params.value, settings[params.configId]);
     reply(id, { configOptions: [{ id: params.configId, currentValue: params.value }] });
   } else if (method === 'session/prompt') {
+    if (wrappedPermission) {
+      assert.equal(toolPromptAttempted, false, 'Do not replay an approved tool or an untracked call');
+      toolPromptAttempted = true;
+      promptId = id;
+      const permission = JSON.parse(fs.readFileSync(new URL('./antigravity-mcp-permission.json', import.meta.url), 'utf8'));
+      if (scenario === 'wrapped-foreign-server') permission.params.toolCall.rawInput.ServerName = 'foreign';
+      if (scenario === 'wrapped-unoffered-tool') permission.params.toolCall.rawInput.ToolName = 'unoffered';
+      if (scenario === 'wrapped-native-tool') permission.params.toolCall.name = 'run_command';
+      if (scenario === 'wrapped-wrong-session') permission.params.sessionId = 'wrong-session';
+      if (scenario === 'wrapped-missing-identity') delete permission.params.toolCall.rawInput;
+      if (scenario === 'wrapped-conflicting-identity') permission.params.toolCall.args.ServerName = 'foreign';
+      emit(permission);
+      continue;
+    }
     if (scenario === 'simple-reply') {
       update('agent_message_chunk', 'Gemini is ready.');
       reply(id, { stopReason: 'end_turn' });
@@ -144,6 +160,11 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
         },
       });
     }
+  } else if (wrappedPermission && id === 101) {
+    const allowed = scenario === 'wrapped-offered-tool';
+    assert.equal(result.outcome.optionId, allowed ? 'allow' : 'deny');
+    update('agent_message_chunk', allowed ? 'Wrapped Codex tool approved once' : 'Unsupported tool declined');
+    reply(promptId, { stopReason: 'end_turn' });
   } else if (id === 201) {
     assert.equal(result.outcome.optionId, scenario === 'denied-tool' ? 'decline' : 'temporary');
     reply(promptId, { stopReason: 'end_turn' });

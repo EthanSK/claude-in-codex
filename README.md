@@ -270,7 +270,7 @@ Neon accepts embedded image attachments and supports Codex compaction. The bridg
 
 ## Troubleshooting
 
-- **Gemini sends progress and then stops.** If Gemini ends without a final reply, Codex shows an error. Check the tool results before retrying, since any completed tools may already have changed files or taken other actions.
+- **Gemini sends progress and then stops.** If Gemini ends without a final reply, Codex shows an error. Check the tool results before retrying, since any completed tools may already have changed files or taken other actions. Antigravity 1.5.26 wraps MCP permission requests as `call_mcp_tool`, with the server and tool names in `rawInput`. The bridge accepts that shape only for its own per-turn Codex server and offered tools, alongside the older combined tool name. Older adapters rejected these valid Codex calls. Updating this adapter applies to the next Gemini turn without restarting Codex or the shared bridge; it does not automatically replay failed work.
 
 - **The picker shrinks to GPT-5.5, Opus and Fable, or the current model says Custom.** Older Codex clients receive a different GPT catalogue from newer desktop clients. Earlier bridge versions kept one shared fallback, so an older client could replace the desktop's list during an upstream outage. The bridge now keeps successful catalogues separately by endpoint, request query (including client version) and account context. If no matching cached list exists, it returns a catalogue error instead of a successful incomplete list. Update/reload the bridge, then reopen the affected chat's picker after Codex refreshes its model list. A different client's success does not establish that this chat refreshed.
 

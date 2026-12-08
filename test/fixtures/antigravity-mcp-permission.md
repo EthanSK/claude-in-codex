@@ -1,0 +1,3 @@
+Observed through Antigravity ACP Server 1.5.26 on 8 December 2026 during an isolated, subscription-backed echo-tool check. The client declined the permission; no tool ran. Session, request and call IDs were replaced, and the harmless tool name was shortened from echo_probe to echo. No user content or credentials were captured. All field names, types, nesting and duplicate args/rawInput identity fields are from the actual response.
+
+The reported tool name is call_mcp_tool; ServerName and ToolName identify the MCP destination in rawInput (also present in args). The bridge must still match its own per-turn Codex server and offered tool catalogue. The descriptive title alone is insufficient.
