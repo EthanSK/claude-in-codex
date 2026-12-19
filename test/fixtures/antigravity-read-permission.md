@@ -1,0 +1,3 @@
+Observed on Antigravity ACP 1.6.1 on 19 December 2026 using a disposable echo server and a public test document outside the workspace. The approved MCP call completed. A native read_file then emitted tool_call (in_progress), tool_call_update (pending), this permission request, tool_call_update (in_progress), tool_call_update (failed), then session/prompt returned end_turn without an answer.
+
+The permission fixture retains the observed field names, types and nesting. The request ID (a string), session and call IDs, paths and title were replaced. The fake server reconstructs the surrounding sequence. Cancellation, unrelated calls and a repeated permission during recovery are synthetic negative tests.

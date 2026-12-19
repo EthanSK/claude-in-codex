@@ -27,7 +27,9 @@ const usageFixture = contextScenario ? JSON.parse(fs.readFileSync(new URL('./ant
 const usageUpdate = (used, size = 1048576, sessionId = sid) => emit({
   method: 'session/update', params: { sessionId, update: { sessionUpdate: 'usage_update', used, size } },
 });
-const endsAfterTool = ['commentary-then-tool', 'commentary-then-tool-and-thought', 'answer-after-tool', 'context-then-tool'].includes(scenario);
+const deniedRead = scenario?.startsWith('read-denied-');
+const endsAfterTool = deniedRead || ['commentary-then-tool', 'commentary-then-tool-and-thought', 'answer-after-tool', 'context-then-tool'].includes(scenario);
+let completing = false;
 let toolSocket;
 const permissions = new Map([
   [101, [sid, 'mcp_codex_echo', 'temporary']],
@@ -92,6 +94,26 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
       continue;
     }
     if (endsAfterTool) {
+      if (deniedRead && toolPromptAttempted) {
+        assert.equal(completing, false, 'Only one continuation');
+        completing = true;
+        assert.equal(params.sessionId, sid);
+        assert.equal(params.prompt.length, 1);
+        assert.match(params.prompt[0].text, /without calling tools/i);
+        assert.doesNotMatch(params.prompt[0].text, /Check the file/);
+        if (scenario === 'read-denied-then-replay') {
+          promptId = id;
+          emit({ id: 303, method: 'session/request_permission', params: {
+            sessionId: sid, toolCall: { name: 'mcp_codex_echo', toolCallId: 'repeat' },
+            options: [{ optionId: 'yes', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' }],
+          } });
+        } else {
+          usageUpdate(24000);
+          update('agent_message_chunk', 'Based on the completed result.');
+          reply(id, { stopReason: 'end_turn' });
+        }
+        continue;
+      }
       assert.equal(toolPromptAttempted, false, 'Never replay a prompt after a tool ran');
       toolPromptAttempted = true;
       if (scenario === 'context-then-tool') usageUpdate(21000);
@@ -109,6 +131,15 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
       } finally {
         responses.close();
         socket.destroy();
+      }
+      if (deniedRead) {
+        promptId = id;
+        const permission = JSON.parse(fs.readFileSync(new URL('./antigravity-read-permission.json', import.meta.url), 'utf8'));
+        const call = permission.params.toolCall;
+        emit({ method: 'session/update', params: { sessionId: sid, update: { ...call, status: 'in_progress' } } });
+        emit({ method: 'session/update', params: { sessionId: sid, update: { ...call, sessionUpdate: 'tool_call_update' } } });
+        emit(permission);
+        continue;
       }
       if (scenario === 'context-then-tool') usageUpdate(25000);
       if (scenario === 'answer-after-tool' || scenario === 'context-then-tool') update('agent_message_chunk', 'I found the file.');
@@ -170,8 +201,9 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
       }
       continue;
     }
-    assert.deepEqual(params.prompt, [
-      { type: 'text', text: 'system notes' },
+    assert.equal(params.prompt[0].type, 'text');
+    assert.match(params.prompt[0].text, /^system notes\n.*native read_file/);
+    assert.deepEqual(params.prompt.slice(1), [
       { type: 'image', mimeType: 'image/png', data: 'image-data' },
     ]);
     promptId = id;
@@ -187,6 +219,23 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
         },
       });
     }
+  } else if (deniedRead && id === '302') {
+    assert.equal(result.outcome.optionId, 'deny');
+    for (const status of ['in_progress', 'failed']) {
+      emit({ method: 'session/update', params: { sessionId: sid, update: {
+        sessionUpdate: 'tool_call_update', name: 'read_file', status,
+        toolCallId: scenario === 'read-denied-unrelated-failure' ? 'another-call' : 'read-attempt',
+      } } });
+    }
+    if (scenario === 'read-denied-then-new-tool') {
+      emit({ method: 'session/update', params: { sessionId: sid, update: {
+        sessionUpdate: 'tool_call', toolCallId: 'later-call', status: 'pending',
+      } } });
+    }
+    reply(promptId, { stopReason: scenario === 'read-denied-then-cancel' ? 'cancelled' : 'end_turn' });
+  } else if (deniedRead && id === 303) {
+    assert.equal(result.outcome.optionId, 'no');
+    reply(promptId, { stopReason: 'end_turn' });
   } else if (wrappedPermission && id === 101) {
     const allowed = scenario === 'wrapped-offered-tool';
     assert.equal(result.outcome.optionId, allowed ? 'allow' : 'deny');

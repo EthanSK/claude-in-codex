@@ -21,6 +21,12 @@ Each entry looks like:
 
 ## Entries
 
+### 19 December 2026 — Gemini can finish after a declined native read
+
+After several completed Codex tool calls, Gemini tried to read an original image through Antigravity. ACP 1.6.1 reported a failed native `read_file` after `reject_once`, then `end_turn` with no final answer. The adapter normally avoids continuing after tools because the work could run twice.
+
+In `src/antigravityAdapter.js`, match that failed read by session and call ID. Ask for an answer once in the same session using existing results, declining further permission requests. Leave other failures and cancellations alone. A subscription-backed probe recovered a value returned by the first tool. See [the captured sequence](test/fixtures/antigravity-read-permission.md) and the negative cases in `test/antigravity.test.js`.
+
 ### 8 December 2026 — Gemini compaction must use context occupancy, not cumulative work
 
 A real side chat reported 3,944,024 input tokens after 17 Codex handoffs and 2,192,867 after its next reply. Codex consequently compacted before each follow-up. ACP's prompt-result usage aggregates repeated input/cache reads across native model calls; those counters cannot describe one context window. A separate harmless native probe confirmed 56,207 work tokens against only 11,392 currently retained tokens, and a 1,048,576-token native window. The old adapter also counted thoughtTokens twice: they are already included in outputTokens.

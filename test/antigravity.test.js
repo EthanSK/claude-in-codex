@@ -266,7 +266,9 @@ test('Antigravity requires a final answer after its last Codex tool handoff', as
       .map((line) => JSON.parse(line.slice(6))).at(-1);
   }
 
-  for (const scenario of ['commentary-then-tool', 'commentary-then-tool-and-thought', 'answer-after-tool', 'context-then-tool']) {
+  for (const scenario of ['commentary-then-tool', 'commentary-then-tool-and-thought', 'answer-after-tool', 'context-then-tool',
+    'read-denied-after-tool', 'read-denied-then-replay', 'read-denied-then-cancel',
+    'read-denied-then-new-tool', 'read-denied-unrelated-failure']) {
     process.env.FAKE_AGY_SCENARIO = scenario;
     const input = [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Check the file.' }] }];
     const first = await turn(scenario, input);
@@ -281,7 +283,15 @@ test('Antigravity requires a final answer after its last Codex tool handoff', as
       ...input, ...items,
       { type: 'function_call_output', call_id: call.call_id, output: 'tool completed' },
     ]);
-    if (scenario === 'answer-after-tool' || scenario === 'context-then-tool') {
+    if (scenario === 'read-denied-after-tool') {
+      assert.equal(final.type, 'response.completed');
+      assert.equal(final.response.output.filter((item) => item.type === 'function_call').length, 0);
+      assert.equal(final.response.output.find((item) => item.phase === 'final_answer')?.content[0].text, 'Based on the completed result.');
+      assert.equal(final.response.usage.total_tokens, 24000);
+    } else if (scenario === 'read-denied-then-cancel') {
+      assert.equal(final.type, 'response.failed');
+      assert.match(final.response.error.message, /cancelled/);
+    } else if (scenario === 'answer-after-tool' || scenario === 'context-then-tool') {
       assert.equal(final.type, 'response.completed');
       assert.equal(final.response.output.find((item) => item.phase === 'final_answer')?.content[0].text, 'I found the file.');
       if (scenario === 'context-then-tool') {
