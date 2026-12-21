@@ -66,7 +66,7 @@ On macOS, `RunAtLoad` and `KeepAlive` in `~/Library/LaunchAgents/com.codex-claud
 
 | In Codex | In Claude Code |
 |---|---|
-| Model picker entry (default: Opus 5.5, Fable 5.2; Fable 5.1 hidden but retained for existing chats) | `claude --model …` |
+| Model picker entry (default: Opus 5.6 and Fable 5.2. Opus 5.5 and Fable 5.1 stay hidden and available for existing chats) | `claude --model …` |
 | Reasoning effort | `--effort` (low … max) |
 | Full access / workspace-write / read-only | `bypassPermissions` / `acceptEdits` / `dontAsk` |
 | Plan mode | `--permission-mode plan`; the plan comes back as Codex's plan card |
@@ -199,7 +199,8 @@ The bridge keeps Claude Code's own agent and selectively transfers Codex context
   "port": 18787,
   "claudePath": "/Users/you/.local/bin/claude",
   "models": [
-    { "slug": "claude-opus-5-5", "displayName": "Opus 5.5", "claudeModel": "claude-opus-5-5" },
+    { "slug": "claude-opus-5-6", "displayName": "Opus 5.6", "claudeModel": "claude-opus-5-6" },
+    { "slug": "claude-opus-5-5", "displayName": "Opus 5.5", "claudeModel": "claude-opus-5-5", "hidden": true },
     { "slug": "claude-fable-5-2", "displayName": "Fable 5.2", "claudeModel": "claude-fable-5-2" },
     { "slug": "claude-fable-5-1", "displayName": "Fable 5.1", "claudeModel": "claude-fable-5-1", "hidden": true },
     { "slug": "claude-sonnet-5", "displayName": "Sonnet 5", "claudeModel": "claude-sonnet-5" }

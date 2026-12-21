@@ -234,7 +234,12 @@ test('a GPT agent turn in the same chat stops the Claude process still waiting f
   assert.equal(switched.status, 200);
   assert.equal(upstreamRequests.length, 1, 'the GPT turn still reaches OpenAI');
   await waitFor(() => !alive(handoff.pid), 4000, 'the abandoned Claude process to exit');
-  await waitFor(async () => (await health()).claude.waiting === before.claude.waiting, 2000, 'the waiting count to drop');
+  // The PID can disappear before Node delivers the close event. A stopping
+  // process has already left the waiting count, but cleanup is still in progress.
+  await waitFor(async () => {
+    const { claude } = await health();
+    return claude.waiting === before.claude.waiting && claude.stopping === 0;
+  }, 2000, 'the previous model to finish stopping');
   const after = await health();
   assert.equal(after.claude.running, before.claude.running);
   assert.equal(after.claude.stopping, 0);

@@ -1,9 +1,16 @@
 [
   {
+    "slug": "claude-opus-5-6",
+    "displayName": "Opus 5.6",
+    "claudeModel": "claude-opus-5-6",
+    "description": "Claude Opus 5.6, running through your Claude Code CLI."
+  },
+  {
     "slug": "claude-opus-5-5",
     "displayName": "Opus 5.5",
     "claudeModel": "claude-opus-5-5",
-    "description": "Claude Opus 5.5, running through your Claude Code CLI."
+    "description": "Claude Opus 5.5, running through your Claude Code CLI.",
+    "hidden": true
   },
   {
     "slug": "claude-fable-5-2",
