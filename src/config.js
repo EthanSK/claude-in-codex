@@ -90,6 +90,10 @@ export function findCodexComputerUseMcpConfig(codexHome = process.env.CODEX_HOME
 export const DEFAULTS = {
   host: '127.0.0.1',
   port: 18787,
+  // Optional dedicated local credential, independent of OpenAI authorization.
+  localAuthToken: null,
+  // Opt in to executing tools only via Codex's permission-controlled runtime.
+  codexOnlyTools: false,
   // Where GPT traffic is forwarded, unchanged.
   upstream: 'https://chatgpt.com/backend-api/codex',
   // Absolute path is best when running under launchd (PATH is minimal there).
@@ -141,6 +145,7 @@ export function loadConfig() {
     models: modelsFromConfig(user),
     permissionModes: { ...DEFAULTS.permissionModes, ...(user.permissionModes || {}) },
   };
+  if (Object.hasOwn(process.env, 'CODEX_CLAUDE_BRIDGE_LOCAL_TOKEN')) config.localAuthToken = process.env.CODEX_CLAUDE_BRIDGE_LOCAL_TOKEN;
   if (process.env.CODEX_CLAUDE_BRIDGE_PORT) config.port = Number(process.env.CODEX_CLAUDE_BRIDGE_PORT);
   if (process.env.CODEX_CLAUDE_BRIDGE_UPSTREAM) config.upstream = process.env.CODEX_CLAUDE_BRIDGE_UPSTREAM;
   if (process.env.CODEX_CLAUDE_BRIDGE_CLAUDE) config.claudePath = process.env.CODEX_CLAUDE_BRIDGE_CLAUDE;
