@@ -286,7 +286,9 @@ export function parseCodexRequest(body, isLatestTurn = () => false, agentMessage
 
   const { text: context, stats: contextStats } = retainHistory(contextLines, {
     ...historyOptions,
-    reservedText: [body.instructions, ...agentsMd, skills, codexMemory, historyOptions.extraSystemPrompt, promptTexts.join('\n\n'), JSON.stringify(body.tools || [])].filter(Boolean).join('\n\n'),
+    // The native runner sends its own system prompt plus these selected
+    // instructions; raw first-party body.instructions is not forwarded.
+    reservedText: [...agentsMd, skills, codexMemory, historyOptions.extraSystemPrompt, promptTexts.join('\n\n'), JSON.stringify(body.tools || [])].filter(Boolean).join('\n\n'),
     imageCount: [...contextImages, ...images].filter((block) => block.type === 'image').length,
   });
 

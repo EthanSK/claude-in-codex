@@ -140,3 +140,22 @@ test('a model switch matches only the waiting turn whose pending call or marker 
     forgetCodexCalls(['main-call', 'other-call']);
   }
 });
+
+test('Claude tool allowlist matches exact names and namespaces, excludes hosted tools, and does not mutate Codex request', async () => {
+  const { filterClaudeTools } = await import('../src/codexTools.js');
+  const tools = [
+    { type: 'function', name: 'exec_command', parameters: { type:'object' } },
+    { type: 'namespace', name:'mcp__apps', description:'connected apps', tools:[
+      { type:'function', name:'exec_command' }, { type:'function', name:'send' }
+    ] },
+    { type:'namespace', name:'local', tools:[{ type:'custom', name:'patch' },{ type:'function', name:'other' }] },
+    { type:'web_search' },
+  ];
+  assert.equal(filterClaudeTools(tools,null),tools);
+  assert.deepEqual(filterClaudeTools(tools,[]),[]);
+  assert.deepEqual(filterClaudeTools(tools,['exec_command','local/patch']),[
+    tools[0], {...tools[2], tools:[tools[2].tools[0]]}
+  ]);
+  assert.equal(tools[2].tools.length,2);
+  assert.throws(()=>filterClaudeTools(tools,'exec_command'), /array/);
+});

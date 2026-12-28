@@ -32,6 +32,27 @@ export function isCodexToolName(name) {
 }
 
 /**
+ * Limits the Codex tool schemas forwarded to Claude without changing GPT requests.
+ * An empty list means no relayed tools. Namespace tools require "namespace/name",
+ * so an identically named app operation is never enabled by a local tool name.
+ */
+export function filterClaudeTools(tools, allowlist) {
+  if (allowlist == null) return tools;
+  if (!Array.isArray(allowlist) || allowlist.some(name => typeof name !== 'string' || !name.trim())) {
+    throw new Error('claudeToolAllowlist must be null or an array of nonempty tool names');
+  }
+  const permitted = new Set(allowlist);
+  const isTool = tool => tool && ['function', 'custom'].includes(tool.type) && typeof tool.name === 'string';
+  return (Array.isArray(tools) ? tools : []).flatMap(tool => {
+    if (tool?.type === 'namespace' && typeof tool.name === 'string' && Array.isArray(tool.tools)) {
+      const nested = tool.tools.filter(t => isTool(t) && permitted.has(`${tool.name}/${t.name}`));
+      return nested.length ? [{ ...tool, tools: nested }] : [];
+    }
+    return isTool(tool) && permitted.has(tool.name) ? [tool] : [];
+  });
+}
+
+/**
  * Converts the `tools` array of a Codex request into MCP tool definitions for Claude.
  * @returns {Map<string, { name: string, namespace?: string, custom: boolean, mcpTool: object }>} keyed by MCP tool name
  */

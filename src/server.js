@@ -14,7 +14,7 @@ import { parseCodexRequest, buildClaudeUserMessage, sanitizeInputForOpenAI, make
 import { ResponsesStream, usageObject, rid } from './responsesStream.js';
 import { runClaudeTurn, compactSession, claudeCapabilities, hasActiveClaudeTurns } from './claudeRunner.js';
 import { mergeCatalog, fallbackGptModel } from './catalog.js';
-import { findCodexResults, cancelWaitingCodexTurns, cancelCodexTurns, waitingCodexTurns, waitingCodexTurnsReferencedBy } from './codexTools.js';
+import { filterClaudeTools, findCodexResults, cancelWaitingCodexTurns, cancelCodexTurns, waitingCodexTurns, waitingCodexTurnsReferencedBy } from './codexTools.js';
 import { diagnostics, diagnosticsSnapshot, logLifecycle, startResourceMonitor } from './diagnostics.js';
 
 const HOP_BY_HOP = new Set([
@@ -139,6 +139,7 @@ export function isAgentTurn(body) {
 
 export function createBridge(initialConfig, state = new State()) {
   let config = initialConfig ?? loadConfig();
+  filterClaudeTools([], config.claudeToolAllowlist); // Validate before admitting requests.
   const log = makeLogger(config.logLevel);
   const claudeSlugs = new Map(config.models.map((m) => [m.slug, m]));
   let modelSnapshot = JSON.stringify(config.models);
@@ -279,6 +280,11 @@ export function createBridge(initialConfig, state = new State()) {
       res.writeHead(400, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: previousResponseError(body.previous_response_id) }));
       return;
+    }
+    // Filter before parsing so the context budget reflects what the native
+    // Claude process will actually receive, not the entire signed-in catalog.
+    if (config.claudeToolAllowlist != null && !modelCfg.antigravityModel) {
+      body = { ...body, tools: filterClaudeTools(body.tools, config.claudeToolAllowlist) };
     }
     const threadId = requestThreadId(req.headers, body);
     const antigravity = Boolean(modelCfg.antigravityModel);
