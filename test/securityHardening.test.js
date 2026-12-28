@@ -4,10 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { spawnSync } from 'node:child_process';
 import WebSocket, { WebSocketServer } from 'ws';
 import { createBridge } from '../src/server.js';
 import { DEFAULTS } from '../src/config.js';
 import { State } from '../src/state.js';
+import { CodexToolServer } from '../src/codexTools.js';
 
 const localToken = 'test-only-'.repeat(5);
 const login = 'Bearer synthetic-upstream-credential';
@@ -58,6 +60,8 @@ test('invalid explicitly configured local token fails closed', () => {
   assert.throws(()=>createBridge({...DEFAULTS,localAuthToken:''}), /at least 32/);
 });
 test('Codex-only mode disables native tools, settings and direct browser proxy even with full-access context', async t => {
+  // This fake CLI only records invocation arguments; no MCP transport is exercised.
+  t.mock.method(CodexToolServer.prototype,'listen',async()=>'/synthetic-codex-tool.sock');
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ccb-codex-only-'));
   const record=path.join(dir,'argv.json');const fake=path.join(dir,'fake-cli');
   fs.writeFileSync(fake,`#!/usr/bin/env node
@@ -84,4 +88,29 @@ process.stdin.resume();process.stdin.on('end',()=>{console.log(JSON.stringify({t
   assert.deepEqual(Object.keys(mcp.mcpServers),['codex']);
   assert.notEqual(seen.cwd,fs.realpathSync(dir));
   assert.equal(seen.localTokenPresent,false);
+  const plan = {type:'message',role:'developer',content:[{type:'input_text',text:'<collaboration_mode># Plan Mode</collaboration_mode>'}]};
+  const planResponse=await fetch(`http://127.0.0.1:${server.address().port}/backend-api/codex/responses`,{method:'POST',headers:{'content-type':'application/json','thread-id':'fake-plan-thread','x-codex-bridge-token':localToken},body:JSON.stringify({model:'claude-opus-5-6',input:[...input.slice(0,2),plan,input[2]],tools:[{type:'function',name:'exec_command',description:'fake local tool'}]})});
+  await planResponse.text();assert.equal(planResponse.status,200);
+  const planArgs=JSON.parse(fs.readFileSync(record,'utf8')).args;
+  assert.equal(planArgs[planArgs.indexOf('--permission-mode')+1],'plan');
+  assert.ok(!planArgs.includes('--allowedTools'),'relayed tools must not be preapproved in Plan Mode');
+  assert.match(planArgs[planArgs.indexOf('--append-system-prompt')+1],/Plan mode.*Do not perform writes or other mutations/i);
+});
+
+test('startup fails closed for unreadable, malformed or non-object configuration', t => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ccb-config-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const file=path.join(dir,'config.json');
+  const run=()=>spawnSync(process.execPath,['--input-type=module','-e',
+    'const {loadConfig}=await import('+JSON.stringify(new URL('../src/config.js',import.meta.url).href)+');const c=loadConfig();console.log(JSON.stringify({codexOnlyTools:c.codexOnlyTools,hasToken:!!c.localAuthToken}));'],
+    {encoding:'utf8',env:{...process.env,CODEX_CLAUDE_BRIDGE_HOME:dir}});
+  assert.equal(run().status,0,'missing configuration remains supported');
+  fs.writeFileSync(file,JSON.stringify({codexOnlyTools:true,localAuthToken:localToken}));
+  const valid=run();assert.equal(valid.status,0);assert.deepEqual(JSON.parse(valid.stdout),{codexOnlyTools:true,hasToken:true});
+  for(const bad of ['{"localAuthToken":','null','[]']){
+    fs.writeFileSync(file,bad);
+    assert.notEqual(run().status,0,'invalid configuration must not silently restart');
+  }
+  fs.rmSync(file);fs.mkdirSync(file);
+  assert.notEqual(run().status,0,'non-ENOENT read error must prevent startup');
 });

@@ -162,9 +162,11 @@ export async function runClaudeTurn({ config, state, stream, parsed, modelCfg, e
     return;
   }
 
-  const permissionMode = config.codexOnlyTools && !antigravity ? 'dontAsk' : (compact || parsed.planMode)
+  const permissionMode = (compact || parsed.planMode)
     ? 'plan'
-    : config.permissionModes[parsed.sandboxMode] || config.defaultPermissionMode;
+    : config.codexOnlyTools && !antigravity
+      ? 'dontAsk'
+      : config.permissionModes[parsed.sandboxMode] || config.defaultPermissionMode;
   let cwd = parsed.cwd && fs.existsSync(parsed.cwd) ? parsed.cwd : os.homedir();
   // Canonicalise the cwd (resolve symlinks). Claude reports tool file paths from its
   // own process.cwd(), which Node always resolves — on macOS /tmp and /var are
@@ -217,7 +219,10 @@ export async function runClaudeTurn({ config, state, stream, parsed, modelCfg, e
       'Use the offered Codex MCP tools for all file, shell and app actions. Codex applies the user’s permissions.',
       parsed.planMode ? 'Codex is in Plan mode. Do not perform writes or other mutations, including through Codex tools.' : '',
       ...antigravityToolSuggestions(catalog, toolPrefix),
-    ].filter(Boolean).join('\n') : BRIDGE_NOTE;
+    ].filter(Boolean).join('\n') : [
+      BRIDGE_NOTE,
+      parsed.planMode ? 'Codex is in Plan mode. Do not perform writes or other mutations, including through Codex tools.' : '',
+    ].filter(Boolean).join('\n');
     const system = [bridgeInstructions, questionsNote, !antigravity && catalog.size ? CODEX_TOOLS_NOTE : '', config.extraSystemPrompt, ...parsed.agentsMd, skills, parsed.codexMemory]
       .filter(Boolean)
       .join('\n\n');

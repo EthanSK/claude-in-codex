@@ -130,14 +130,14 @@ export const DEFAULTS = {
 };
 
 export function loadConfig() {
-  const file = path.join(BRIDGE_HOME, 'config.json');
-  let user = {};
+  // Missing configuration is handled by readUserConfig. A corrupt or unreadable
+  // file must not reset a user's authentication or tool-isolation preferences.
+  let user;
   try {
     user = readUserConfig();
-  } catch (err) {
-    if (err.code !== 'ENOENT') {
-      console.error(`[bridge] could not read ${file}: ${err.message}`);
-    }
+  } catch {
+    // JSON parse errors may contain fragments of the file, including credentials.
+    throw new Error(`[bridge] could not read valid configuration at ${path.join(BRIDGE_HOME, 'config.json')}`);
   }
   const config = {
     ...DEFAULTS,
