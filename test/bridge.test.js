@@ -1387,3 +1387,30 @@ test('scoped Claude catalog preserves prior visible context and leaves the GPT r
   assert.deepEqual(Object.keys(mcp.mcpServers),['codex']);
   assert.ok(args.includes('mcp__codex'));
 });
+
+test('explicitly scoped Claude tools never enable the direct Computer Use fallback', async t => {
+  // This fake CLI records the selected MCP servers without using their transport.
+  const { CodexToolServer } = await import('../src/codexTools.js');
+  t.mock.method(CodexToolServer.prototype,'listen',async()=>'/synthetic-codex-tool.sock');
+  const tools = [
+    {type:'function',name:'exec_command',description:'Synthetic shell'},
+    {type:'namespace',name:'mcp__cua_repl',tools:[{type:'function',name:'js',description:'Synthetic browser'}]},
+  ];
+  for (const [index, allowlist] of [[], ['exec_command'], ['mcp__cua_repl/js'], null].entries()) {
+    const local=createBridge({...DEFAULTS,port:0,logLevel:'error',claudePath:fakeClaude,
+      codexComputerUseMcpConfig:fakeMcpConfig,claudeToolAllowlist:allowlist,
+      upstream:`http://127.0.0.1:${upstream.address().port}/backend-api/codex`},new State(path.join(tmp,`scope-cua-${index}.json`)));
+    await new Promise(resolve=>local.server.listen(0,'127.0.0.1',resolve));
+    try {
+      for(const offered of [tools,tools.slice(0,1)]) {
+        const r=await fetch(`http://127.0.0.1:${local.server.address().port}/backend-api/codex/responses`,{method:'POST',headers:{'content-type':'application/json','thread-id':`scope-cua-${index}-${offered.length}`},body:responsesBody('claude-opus-5-6',[envContext(workdir),userMsg('Synthetic CUA scope test')],{tools:offered})});
+        assert.equal(r.status,200);await r.text();
+        const {args}=readClaudeLog().at(-1);
+        const idx=args.indexOf('--mcp-config');
+        const servers=idx<0?{}:JSON.parse(args[idx+1]).mcpServers;
+        assert.equal('cua_repl' in servers,allowlist===null && offered.length===1);
+        assert.equal('codex' in servers,allowlist===null || allowlist.includes('exec_command') || (allowlist.includes('mcp__cua_repl/js') && offered.length===2));
+      }
+    } finally {local.server.closeAllConnections();await new Promise(resolve=>local.server.close(resolve));}
+  }
+});

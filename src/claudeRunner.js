@@ -248,7 +248,9 @@ export async function runClaudeTurn({ config, state, stream, parsed, modelCfg, e
     }
     // Codex's own executor already provides Computer Use with the right turn metadata, including the in-app browser; the direct proxy is the fallback.
     const codexRunsComputerUse = [...catalog.values()].some((entry) => entry.namespace === 'mcp__cua_repl');
-    if (!antigravity && config.codexComputerUseMcpConfig && !codexRunsComputerUse) {
+    // An explicit allowlist scopes the relayed catalog. The direct proxy cannot
+    // enforce that allowlist, so only unscoped configurations can use it.
+    if (!antigravity && config.claudeToolAllowlist == null && config.codexComputerUseMcpConfig && !codexRunsComputerUse) {
       mcpConfig.mcpServers.cua_repl = {
         command: process.execPath,
         args: [fileURLToPath(new URL('./cuaMcpProxy.js', import.meta.url))],
