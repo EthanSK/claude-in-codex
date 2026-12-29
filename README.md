@@ -343,3 +343,9 @@ npm start    # run in the foreground
 ```
 
 MIT licensed.
+
+### Optional dedicated local authentication and Codex-only tools
+
+For clients that support a custom provider header, set the bridge process environment variable `CODEX_CLAUDE_BRIDGE_LOCAL_TOKEN` to a randomly generated secret of at least 32 characters. Configure the client to send the same secret in `X-Codex-Bridge-Token` (for Codex, use an `env_http_headers` entry on a custom provider). This header authenticates the local client independently of the normal ChatGPT authorization header; it is removed from HTTP and WebSocket upstream traffic. Do not put the token in source control. The existing default installer does not provision this opt-in credential, so existing configurations remain compatible.
+
+Set `"codexOnlyTools": true` in the bridge configuration to disable Claude's built-in tools, direct browser MCP fallback and ordinary user/project configuration discovery. Claude runs from a neutral workspace and receives only the Codex-supplied MCP tool relay; Codex still applies its own permissions, and Plan Mode remains plan-only. An unreadable or malformed configuration prevents startup rather than reverting security settings. This is an explicit compatibility tradeoff: native Claude commands, skills, direct tools and native compaction are not supported in this mode. Use a recent Claude Code release supporting the CLI flags; an unsupported invocation fails rather than falling back to unrestricted tools. This setting is not an operating-system sandbox or a guarantee about arbitrary managed CLI configuration.

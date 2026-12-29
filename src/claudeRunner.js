@@ -71,7 +71,7 @@ const CLAUDE_INSTALL_HELP = "**Claude Code isn't installed.** [Install Claude Co
 export async function claudeCapabilities(claudePath) {
   if (capabilityCache?.claudePath === claudePath) return capabilityCache.capabilities;
   const probe = await new Promise((resolve) => {
-    execFile(claudePath, ['--help'], { timeout: 15000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) =>
+    execFile(claudePath, ['--help'], { timeout: 15000, maxBuffer: 4 * 1024 * 1024, env: claudeEnvironment() }, (err, stdout, stderr) =>
       resolve({ help: err ? '' : `${stdout}\n${stderr}`.trim(), errorCode: err?.code }),
     );
   });
@@ -136,6 +136,7 @@ export function permissionArgs(mode) {
 
 function claudeEnvironment(threadId) {
   const env = { ...process.env, CODEX_CLAUDE_BRIDGE: '1' };
+  delete env.CODEX_CLAUDE_BRIDGE_LOCAL_TOKEN; // The token authenticates the client to this bridge, not Claude.
   delete env.CODEX_THREAD_ID; // An isolated bridge can inherit its launcher's chat ID; never give that unrelated identity to a request.
   if (typeof threadId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(threadId)) env.CODEX_THREAD_ID = threadId;
   return env;
@@ -163,7 +164,9 @@ export async function runClaudeTurn({ config, state, stream, parsed, modelCfg, e
 
   const permissionMode = (compact || parsed.planMode)
     ? 'plan'
-    : config.permissionModes[parsed.sandboxMode] || config.defaultPermissionMode;
+    : config.codexOnlyTools && !antigravity
+      ? 'dontAsk'
+      : config.permissionModes[parsed.sandboxMode] || config.defaultPermissionMode;
   let cwd = parsed.cwd && fs.existsSync(parsed.cwd) ? parsed.cwd : os.homedir();
   // Canonicalise the cwd (resolve symlinks). Claude reports tool file paths from its
   // own process.cwd(), which Node always resolves — on macOS /tmp and /var are
@@ -194,6 +197,7 @@ export async function runClaudeTurn({ config, state, stream, parsed, modelCfg, e
       nativeModel,
       ...permissionArgs(permissionMode),
     ];
+    if (config.codexOnlyTools && !antigravity) args.push('--tools', '', '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands');
     if (caps.partial) args.push('--include-partial-messages');
     if (caps.permissionPrompts) args.push('--permission-prompts', 'none');
     const effortLevel = EFFORT[String(effort || '').toLowerCase()];
@@ -215,11 +219,14 @@ export async function runClaudeTurn({ config, state, stream, parsed, modelCfg, e
       'Use the offered Codex MCP tools for all file, shell and app actions. Codex applies the user’s permissions.',
       parsed.planMode ? 'Codex is in Plan mode. Do not perform writes or other mutations, including through Codex tools.' : '',
       ...antigravityToolSuggestions(catalog, toolPrefix),
-    ].filter(Boolean).join('\n') : BRIDGE_NOTE;
+    ].filter(Boolean).join('\n') : [
+      BRIDGE_NOTE,
+      parsed.planMode ? 'Codex is in Plan mode. Do not perform writes or other mutations, including through Codex tools.' : '',
+    ].filter(Boolean).join('\n');
     const system = [bridgeInstructions, questionsNote, !antigravity && catalog.size ? CODEX_TOOLS_NOTE : '', config.extraSystemPrompt, ...parsed.agentsMd, skills, parsed.codexMemory]
       .filter(Boolean)
       .join('\n\n');
-    if (!antigravity) args.push('--append-system-prompt', system);
+    if (!antigravity) args.push('--append-system-prompt', system + (config.codexOnlyTools ? '\nUse only the offered Codex MCP tools for file, shell and application actions. Codex executes them and applies the user’s approval policy. Native Claude tools are disabled. Codex project directory: ' + cwd + '.' : ''));
     const mcpConfig = { mcpServers: {} };
     const env = claudeEnvironment(parsed.threadId);
     // Calls Claude makes to Codex's tools; each waits here until Codex returns its result.
@@ -248,7 +255,7 @@ export async function runClaudeTurn({ config, state, stream, parsed, modelCfg, e
     }
     // Codex's own executor already provides Computer Use with the right turn metadata, including the in-app browser; the direct proxy is the fallback.
     const codexRunsComputerUse = [...catalog.values()].some((entry) => entry.namespace === 'mcp__cua_repl');
-    if (!antigravity && config.codexComputerUseMcpConfig && !codexRunsComputerUse) {
+    if (!antigravity && !config.codexOnlyTools && config.codexComputerUseMcpConfig && !codexRunsComputerUse) {
       mcpConfig.mcpServers.cua_repl = {
         command: process.execPath,
         args: [fileURLToPath(new URL('./cuaMcpProxy.js', import.meta.url))],
@@ -260,7 +267,7 @@ export async function runClaudeTurn({ config, state, stream, parsed, modelCfg, e
         },
       };
     }
-    if (!antigravity && Object.keys(mcpConfig.mcpServers).length) args.push('--mcp-config', JSON.stringify(mcpConfig));
+    if (!antigravity && (config.codexOnlyTools || Object.keys(mcpConfig.mcpServers).length)) args.push('--mcp-config', JSON.stringify(mcpConfig));
     if (catalog.size) log.info(`codex tools for ${engine}: ${[...catalog.keys()].join(', ')}`); // Tool names only; shows which Codex surfaces this turn could reach.
 
     log.info(
@@ -274,6 +281,16 @@ export async function runClaudeTurn({ config, state, stream, parsed, modelCfg, e
     const session = parsed.resume ? (parsed.fork ? 'fork' : 'resume') : 'new';
     let nativeInput = userMessage;
     let nativeCwd = cwd;
+    if (config.codexOnlyTools && !antigravity) {
+      nativeCwd = path.join(path.dirname(state.file), 'codex-only-workspace');
+      try {
+        fs.mkdirSync(nativeCwd, { recursive: true, mode: 0o700 });
+      } catch (error) {
+        codexToolServer?.close();
+        stream.fail('Could not create the neutral Claude workspace.');
+        return;
+      }
+    }
     if (antigravity) {
       nativeCwd = path.join(BRIDGE_HOME, 'antigravity-workspace');
       try {
@@ -372,6 +389,12 @@ export async function runClaudeTurn({ config, state, stream, parsed, modelCfg, e
         return;
       }
       try {
+        if (config.codexOnlyTools && !antigravity && ev.type === 'system' && ev.subtype === 'init' &&
+            Array.isArray(ev.tools) && ev.tools.some(name => !isCodexToolName(name))) {
+          stream.fail('Unexpected native or non-Codex tool advertised in Codex-only mode.');
+          stopClaude('unexpected-native-tool');
+          return;
+        }
         handleEvent(ev, ctx, stream);
       } catch (err) {
         log.error(`event handling failed: ${err.stack || err}`);
@@ -663,6 +686,7 @@ export function handleEvent(ev, ctx, stream) {
 
 /** Runs Claude Code's /compact on a session (used when Codex asks to compact a Claude thread). */
 export async function compactSession({ config, sid, cwd, log, threadId, modelCfg, toolOutputs = [], fork = false }) {
+  if (config.codexOnlyTools) return { ok: false, error: 'Native compaction is disabled in Codex-only mode; start a fresh chat with the needed context.' };
   const args = ['-p', '--resume', sid, ...(fork ? ['--fork-session'] : []), '--model', modelCfg.claudeModel, '--output-format', 'json', ...(toolOutputs.length ? [] : ['/compact'])]; // Side chats can compact before their first ordinary turn; fork here too or the parent session is changed and reassigned.
   return new Promise((resolve) => {
     // stdin must be closed: `claude -p` waits for piped stdin otherwise.

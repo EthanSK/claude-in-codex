@@ -28,6 +28,7 @@ const HOP_BY_HOP = new Set([
   'transfer-encoding',
   'upgrade',
   'content-length',
+  'x-codex-bridge-token', // Local authentication is never an upstream credential.
 ]);
 
 function makeLogger(level) {
@@ -139,6 +140,10 @@ export function isAgentTurn(body) {
 
 export function createBridge(initialConfig, state = new State()) {
   let config = initialConfig ?? loadConfig();
+  if (config.localAuthToken != null && (typeof config.localAuthToken !== 'string' || config.localAuthToken.length < 32)) {
+    throw new Error('Bridge local authentication token must be at least 32 characters');
+  }
+  if (config.codexOnlyTools != null && typeof config.codexOnlyTools !== 'boolean') throw new Error('codexOnlyTools must be a boolean');
   const log = makeLogger(config.logLevel);
   const claudeSlugs = new Map(config.models.map((m) => [m.slug, m]));
   let modelSnapshot = JSON.stringify(config.models);
@@ -389,6 +394,11 @@ export function createBridge(initialConfig, state = new State()) {
     if (req.headers.origin) return 'browser origin';
     const host = String(req.headers.host || '').replace(/:\d+$/, '');
     if (!['127.0.0.1', 'localhost', '[::1]'].includes(host)) return 'bad host';
+    if (config.localAuthToken != null) {
+      const expected = crypto.createHash('sha256').update(config.localAuthToken).digest();
+      const actual = crypto.createHash('sha256').update(String(req.headers['x-codex-bridge-token'] || '')).digest();
+      if (!crypto.timingSafeEqual(expected, actual)) return 'unauthenticated';
+    }
     return null;
   }
 
@@ -497,7 +507,7 @@ export function createBridge(initialConfig, state = new State()) {
             target.protocol = target.protocol === 'https:' ? 'wss:' : 'ws:';
             const headers = { ...req.headers, 'x-codex-routing-hint': `model=${frameModel || fallbackGptModel(config, state)}` };
             for (const key of Object.keys(headers)) {
-              if (['host', 'connection', 'upgrade', 'sec-websocket-key', 'sec-websocket-version', 'sec-websocket-extensions'].includes(key)) delete headers[key];
+              if (['host', 'connection', 'upgrade', 'sec-websocket-key', 'sec-websocket-version', 'sec-websocket-extensions', 'x-codex-bridge-token'].includes(key)) delete headers[key];
             }
             upstream = new WebSocket(target, { headers, perMessageDeflate: true, handshakeTimeout: 15000 });
             diagnostics.trackSocket(upstream, 'upstream');
@@ -526,7 +536,7 @@ export function createBridge(initialConfig, state = new State()) {
     target.protocol = target.protocol === 'https:' ? 'wss:' : 'ws:';
     const headers = { ...req.headers };
     for (const key of Object.keys(headers)) {
-      if (['host', 'connection', 'upgrade', 'sec-websocket-key', 'sec-websocket-version', 'sec-websocket-extensions'].includes(key)) delete headers[key];
+      if (['host', 'connection', 'upgrade', 'sec-websocket-key', 'sec-websocket-version', 'sec-websocket-extensions', 'x-codex-bridge-token'].includes(key)) delete headers[key];
     }
     socket.pause();
     const upstream = new WebSocket(target, { headers, perMessageDeflate: true, handshakeTimeout: 15000 });

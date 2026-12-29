@@ -90,6 +90,10 @@ export function findCodexComputerUseMcpConfig(codexHome = process.env.CODEX_HOME
 export const DEFAULTS = {
   host: '127.0.0.1',
   port: 18787,
+  // Optional dedicated local credential, independent of OpenAI authorization.
+  localAuthToken: null,
+  // Opt in to executing tools only via Codex's permission-controlled runtime.
+  codexOnlyTools: false,
   // Where GPT traffic is forwarded, unchanged.
   upstream: 'https://chatgpt.com/backend-api/codex',
   // Absolute path is best when running under launchd (PATH is minimal there).
@@ -126,14 +130,14 @@ export const DEFAULTS = {
 };
 
 export function loadConfig() {
-  const file = path.join(BRIDGE_HOME, 'config.json');
-  let user = {};
+  // Missing configuration is handled by readUserConfig. A corrupt or unreadable
+  // file must not reset a user's authentication or tool-isolation preferences.
+  let user;
   try {
     user = readUserConfig();
-  } catch (err) {
-    if (err.code !== 'ENOENT') {
-      console.error(`[bridge] could not read ${file}: ${err.message}`);
-    }
+  } catch {
+    // JSON parse errors may contain fragments of the file, including credentials.
+    throw new Error(`[bridge] could not read valid configuration at ${path.join(BRIDGE_HOME, 'config.json')}`);
   }
   const config = {
     ...DEFAULTS,
@@ -141,6 +145,7 @@ export function loadConfig() {
     models: modelsFromConfig(user),
     permissionModes: { ...DEFAULTS.permissionModes, ...(user.permissionModes || {}) },
   };
+  if (Object.hasOwn(process.env, 'CODEX_CLAUDE_BRIDGE_LOCAL_TOKEN')) config.localAuthToken = process.env.CODEX_CLAUDE_BRIDGE_LOCAL_TOKEN;
   if (process.env.CODEX_CLAUDE_BRIDGE_PORT) config.port = Number(process.env.CODEX_CLAUDE_BRIDGE_PORT);
   if (process.env.CODEX_CLAUDE_BRIDGE_UPSTREAM) config.upstream = process.env.CODEX_CLAUDE_BRIDGE_UPSTREAM;
   if (process.env.CODEX_CLAUDE_BRIDGE_CLAUDE) config.claudePath = process.env.CODEX_CLAUDE_BRIDGE_CLAUDE;
