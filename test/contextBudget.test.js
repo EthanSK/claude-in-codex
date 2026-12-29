@@ -48,8 +48,8 @@ test('large historical tool evidence keeps its call ID, beginning and final verd
   assert.match(p.context, /middle of historical item omitted/);
 });
 
-test('instructions, tools, current prompt and reply room reduce history without clipping the current request', () => {
-  const p = parseCodexRequest({ instructions: 'system '.repeat(20000), tools: [{ name: 'large-tool', description: 'schema '.repeat(10000) }],
+test('forwarded tool schemas and current prompt reduce history without clipping the current request', () => {
+  const p = parseCodexRequest({ instructions: 'system '.repeat(20000), tools: [{ name: 'large-tool', description: 'schema '.repeat(100000) }],
     input: [user('earlier decision'), assistant('acknowledged'), user('Current request stays whole.')] },
   undefined, undefined, { contextWindow: 100000 });
   assert.equal(p.contextStats.budgetTokens, 0);
@@ -89,4 +89,13 @@ test('the configured token target and observed model window are separate constra
   assert.ok(narrow.stats.estimatedTokens <= narrow.stats.budgetTokens);
   const off = retainHistory(entries, { historyTokenBudget: 0 });
   assert.equal(off.text, '');
+});
+
+test('raw first-party instructions not sent to Claude do not evict model-switch history', () => {
+  const p = parseCodexRequest({ instructions: 'system '.repeat(200000), tools: [{ name:'shell', description:'Read a synthetic file' }],
+    input: [user('Keep the earlier code: X-142.'), assistant('Saved the code.'), user('What is the code?')] },
+    undefined, undefined, { contextWindow: 100000 });
+  assert.match(p.context, /X-142/);
+  assert.equal(p.contextStats.omittedItems, 0);
+  assert.equal(p.promptText, 'What is the code?');
 });
